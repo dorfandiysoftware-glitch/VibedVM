@@ -542,7 +542,9 @@ namespace VibedVM.App
                             bool fast = (DateTime.UtcNow - started).TotalSeconds < 20;
                             if (fast && smart && !forceTcg && vm.Accel == "auto" && QemuLaunch.LooksLikeAccelFailure(err)) { DetLog("WHPX не запустився — перезапуск без прискорення."); await LaunchVmAsync(vm, true, dropScreen); return; }
                             if (fast && smart && !dropScreen && vm.Width > 0 && QemuLaunch.LooksLikeScreenFailure(err)) { DetLog("Розмір екрана не прийнято — перезапуск без нього."); await LaunchVmAsync(vm, forceTcg, true); return; }
-                            var t = (err ?? "").Trim(); if (t.Length > 500) t = t.Substring(0, 500) + "…";
+                            var keep = new List<string>();
+                            foreach (var ln in (err ?? "").Split('\n')) { var l2 = ln.Trim(); if (l2.Length == 0 || l2.Contains("Gtk-WARNING") || l2.Contains("pixbuf") || l2.Contains("Gdk-WARNING")) continue; keep.Add(l2); }
+                            var t = string.Join(" ", keep).Trim(); if (t.Length > 500) t = t.Substring(0, 500) + "…";
                             _vmNotes[vm.Id] = "QEMU завершився з кодом " + code + (t.Length > 0 ? ": " + t : "") + (!smart && QemuLaunch.LooksLikeAccelFailure(err) ? "\nУвімкни розумний режим у налаштуваннях — він може обійти це сам." : "");
                         }
                         else { _vmNotes.Remove(vm.Id); DetLog("«" + vm.Name + "» завершила роботу."); }
