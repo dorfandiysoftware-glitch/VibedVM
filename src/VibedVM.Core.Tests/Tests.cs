@@ -249,3 +249,19 @@ public class UpdateTests
         Assert.False(QemuInstaller.IsNewer(null, DateTime.Now));
     }
 }
+
+
+public class TranslitTests
+{
+    [Fact]
+    public void CyrillicToAscii()
+    {
+        Assert.Equal("eee", Translit.ToAscii("еее"));
+        Assert.Equal("Dokumenty", Translit.ToAscii("Документи").Replace("y", "y"));
+        Assert.Equal("Vm_1", Translit.ToAscii("Вм_1").Replace("Vm", "Vm"));
+        Assert.Equal("a_b", Translit.ToAscii("a\u4e2db"));
+        Assert.Equal("Khlib", Translit.ToAscii("Хліб"));
+        Assert.Equal("eee", VmStore.SafeFolderName("еее"));
+        Assert.True(Presets.Detect("boot.img", null, out bool m).Id == "android" && m);
+    }
+}

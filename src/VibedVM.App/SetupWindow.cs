@@ -39,7 +39,7 @@ namespace VibedVM.App
         readonly string _settingsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VibedVM", "settings.json");
         readonly AppSettings _s;
         Palette _p;
-        string _bd = "none";
+        string _bd = "none", _appliedBd = null;
         Step _step;
         QState _q = QState.Checking;
         string _qMsg = "", _qPath, _qVersion;
@@ -78,8 +78,10 @@ namespace VibedVM.App
             if (_s.Theme == "win11") _p = Palette.Win11(dark);
             else _p = Palette.Md3(_s.SeedColor.HasValue ? Rgb.FromUInt(_s.SeedColor.Value) : new Rgb(0x67, 0x50, 0xA4), dark);
             _bd = _s.BlurOn ? (_s.BlurType ?? "mica") : (_p.Mica ? "mica" : "none");
+            if (_bd != _appliedBd)
             try
             {
+                _appliedBd = _bd;
                 SystemBackdrop = _bd == "mica" ? new MicaBackdrop()
                     : _bd == "micaalt" ? new MicaBackdrop { Kind = Microsoft.UI.Composition.SystemBackdrops.MicaKind.BaseAlt }
                     : _bd == "acrylic" ? (SystemBackdrop)new DesktopAcrylicBackdrop() : null;
@@ -506,10 +508,12 @@ namespace VibedVM.App
             var ts = new ToggleSwitch { Header = "Зберігати журнали збоїв локально", IsOn = _s.CrashLogs, OnContent = "Увімкнено", OffContent = "Вимкнено" };
             ts.Toggled += (s, e) => { _s.CrashLogs = ts.IsOn; _s.Save(_settingsPath); };
             sp.Children.Add(ts);
-            sp.Children.Add(T("Режим розробника", 18, true));
-            var dm = new ToggleSwitch { Header = "Знімає безпечні обмеження на ядра та ОЗП і додає перемикач логів ВМ", IsOn = _s.DevMode, OnContent = "Увімкнено", OffContent = "Вимкнено" };
+            var dmRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16 };
+            var dmT = T("Режим розробника", 18, true); dmT.VerticalAlignment = VerticalAlignment.Center;
+            var dm = new ToggleSwitch { IsOn = _s.DevMode, OnContent = "", OffContent = "", MinWidth = 0, VerticalAlignment = VerticalAlignment.Center };
             dm.Toggled += (s, e) => { _s.DevMode = dm.IsOn; _s.Save(_settingsPath); };
-            sp.Children.Add(dm);
+            dmRow.Children.Add(dmT); dmRow.Children.Add(dm);
+            sp.Children.Add(dmRow);
             sp.Children.Add(T("Оновлення QEMU", 18, true));
             var au = new ToggleSwitch { Header = "Автоматично оновлювати QEMU", IsOn = _s.AutoUpdateQemu, OnContent = "Увімкнено", OffContent = "Вимкнено" };
             au.Toggled += (s, e) => { _s.AutoUpdateQemu = au.IsOn; _s.Save(_settingsPath); };

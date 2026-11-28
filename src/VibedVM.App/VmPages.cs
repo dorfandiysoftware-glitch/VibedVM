@@ -484,7 +484,7 @@ namespace VibedVM.App
                     if (File.Exists(img))
                     {
                         Directory.CreateDirectory(Path.GetDirectoryName(vm.DiskFile));
-                        var disk = vm.DiskFile; int gb = vm.DiskGb;
+                        var disk = PathUtil.AsciiFile(vm.DiskFile) ?? vm.DiskFile; int gb = vm.DiskGb;
                         await Task.Run(() =>
                         {
                             var psi = new ProcessStartInfo(img) { UseShellExecute = false, CreateNoWindow = true };
@@ -503,9 +503,47 @@ namespace VibedVM.App
                 modes = await Task.Run(() => IsoProbe.ReadBootModes(isoPath));
                 DetLog("Образ: " + (modes.Known ? "завантаження " + (modes.Bios ? "BIOS" : "") + (modes.Bios && modes.Efi ? " + " : "") + (modes.Efi ? "UEFI" : "") : "тип завантаження не визначено (немає El Torito)") + ".");
             }
-            var plan = QemuLaunch.Build(vm, qemu, forceTcg, File.Exists, smart, modes, dropScreen);
+            // Android boot.img — це образ ядра (ARM), а не диск для x86
+            if (!string.IsNullOrEmpty(vm.IsoPath) && vm.IsoAttached && QemuLaunch.ImageFormat(vm.IsoPath) != "iso" && File.Exists(vm.IsoPath)
+                && await Task.Run(() => IsoProbe.IsAndroidBoot(vm.IsoPath)))
+            {
+                _vmNotes[vm.Id] = "Не вдалося запустити — деталі в логах.";
+                DetLog("Образ «" + Path.GetFileName(vm.IsoPath) + "» — це Android boot.img (ядро ARM). Як диск для x86 він не завантажується; підтримка буде в профілях мобільних ОС.");
+                Render(); return;
+            }
+
+            // WHPX: перевіряємо реально, а не вгадуємо за помилкою
+            if (!forceTcg && (vm.Accel ?? "auto") == "auto")
+            {
+                bool whp = PathUtil.WhpAvailable();
+                DetLog("WHPX (Windows Hypervisor Platform): " + (whp ? "доступний." : "недоступний."));
+                if (!whp)
+                {
+                    if (smart) { forceTcg = true; DetLog("Запуск без прискорення (TCG) — буде повільніше."); }
+                    else DetLog("Увімкни розумний режим або встанови компонент «Платформа гіпервізора Windows».");
+                }
+            }
+
+            // кирилиця в шляхах: QEMU її не відкриває
+            var mapped = System.Text.Json.JsonSerializer.Deserialize<VmConfig>(System.Text.Json.JsonSerializer.Serialize(vm));
+            var bad = new List<string>();
+            Func<string, bool, string> map = (path, isDir) =>
+            {
+                if (string.IsNullOrEmpty(path) || PathUtil.IsAscii(path)) return path;
+                var r = isDir ? PathUtil.AsciiDir(path) : PathUtil.AsciiFile(path);
+                if (r == null) bad.Add(path); else DetLog("Шлях із кирилицею замінено на «" + r + "».");
+                return r ?? path;
+            };
+            mapped.Dir = map(vm.Dir, true); mapped.DiskFile = map(vm.DiskFile, false); mapped.IsoPath = map(vm.IsoPath, false);
+            if (bad.Count > 0)
+            {
+                _vmNotes[vm.Id] = "Не вдалося запустити — деталі в логах.";
+                DetLog("QEMU не відкриває шлях із кирилицею, а замінити його не вдалося: " + string.Join("; ", bad) + ". Перемісти файл у папку з латинською назвою.");
+                Render(); return;
+            }
+            var plan = QemuLaunch.Build(mapped, qemu, forceTcg, File.Exists, smart, modes, dropScreen);
             foreach (var w in plan.Warnings) DetLog(w);
-            if (plan.Error != null) { _vmNotes[vm.Id] = plan.Error; DetLog("Помилка: " + plan.Error); Render(); return; }
+            if (plan.Error != null) { _vmNotes[vm.Id] = "Не вдалося запустити — деталі в логах."; DetLog("Помилка: " + plan.Error); Render(); return; }
             try
             {
                 foreach (var c in plan.CopyFiles) { Directory.CreateDirectory(Path.GetDirectoryName(c.Value)); File.Copy(c.Key, c.Value, false); }
@@ -525,10 +563,9 @@ namespace VibedVM.App
                 p.BeginErrorReadLine();
                 _running[vm.Id] = p;
                 _ = ThemeVmWindowAsync(p);
-                var notes = new List<string>(plan.Warnings);
-                if (dropScreen) notes.Add("QEMU не прийняв заданий розмір екрана — ВМ запущено з автоматичним розміром.");
-                if (forceTcg && vm.Accel == "auto") notes.Add("WHPX недоступний (увімкни компонент Windows «Платформа гіпервізора Windows») — ВМ запущено без прискорення, буде повільно.");
-                if (notes.Count > 0) _vmNotes[vm.Id] = string.Join("\n", notes);
+                var notes = new List<string>();
+                if (dropScreen) DetLog("QEMU не прийняв заданий розмір екрана — ВМ запущено з автоматичним розміром.");
+
                 p.Exited += async (s, e) =>
                 {
                     string err = "";
@@ -545,14 +582,15 @@ namespace VibedVM.App
                             var keep = new List<string>();
                             foreach (var ln in (err ?? "").Split('\n')) { var l2 = ln.Trim(); if (l2.Length == 0 || l2.Contains("Gtk-WARNING") || l2.Contains("pixbuf") || l2.Contains("Gdk-WARNING")) continue; keep.Add(l2); }
                             var t = string.Join(" ", keep).Trim(); if (t.Length > 500) t = t.Substring(0, 500) + "…";
-                            _vmNotes[vm.Id] = "QEMU завершився з кодом " + code + (t.Length > 0 ? ": " + t : "") + (!smart && QemuLaunch.LooksLikeAccelFailure(err) ? "\nУвімкни розумний режим у налаштуваннях — він може обійти це сам." : "");
+                            _vmNotes[vm.Id] = "QEMU завершився з помилкою (код " + code + ") — деталі в логах.";
+                            DetLog("QEMU завершився з кодом " + code + (t.Length > 0 ? ": " + t : "") + (!smart && QemuLaunch.LooksLikeAccelFailure(err) ? " Увімкни розумний режим — він може обійти це сам." : ""));
                         }
                         else { _vmNotes.Remove(vm.Id); DetLog("«" + vm.Name + "» завершила роботу."); }
                         if (_step == Step.Main) Render();
                     });
                 };
             }
-            catch (Exception ex) { _running.Remove(vm.Id); _vmNotes[vm.Id] = "Не вдалося запустити: " + ex.Message; }
+            catch (Exception ex) { _running.Remove(vm.Id); _vmNotes[vm.Id] = "Не вдалося запустити — деталі в логах."; DetLog("Не вдалося запустити: " + ex.Message); }
             if (_step == Step.Main) Render();
         }
 
@@ -607,6 +645,9 @@ namespace VibedVM.App
                 if (_step == Step.NewVm)
                 {
                     bool m; _preset = Presets.Detect(Path.GetFileName(f.Path), _isoLabel, out m); _presetMatched = m; _userPickedPreset = false;
+                    if (!m && await Task.Run(() => IsoProbe.IsAndroidBoot(f.Path))) { _preset = Presets.Android; _presetMatched = true; _isoLabel = "Android boot.img"; }
+                    if (_preset.Id == "android" && QemuLaunch.ImageFormat(f.Path) != "iso" && await Task.Run(() => IsoProbe.IsAndroidBoot(f.Path)))
+                        _wzError = "Це образ ядра Android (ARM) — на x86 QEMU він поки не завантажиться. Підтримка буде в профілях мобільних ОС.";
                     ApplyPreset();
                 }
             }
@@ -657,7 +698,7 @@ namespace VibedVM.App
                 string img = qemu == null ? null : Path.Combine(Path.GetDirectoryName(qemu), "qemu-img.exe");
                 if (img != null && File.Exists(img))
                 {
-                    var disk = _vm.DiskFile; int gb = _vm.DiskGb;
+                    var disk = PathUtil.AsciiFile(_vm.DiskFile) ?? _vm.DiskFile; int gb = _vm.DiskGb;
                     var res = await Task.Run(() =>
                     {
                         var psi = new ProcessStartInfo(img, "create -f qcow2 \"" + disk + "\" " + gb + "G") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = true };

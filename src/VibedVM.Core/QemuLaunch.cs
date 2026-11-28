@@ -49,7 +49,7 @@ namespace VibedVM.Core
                 else if (!uefi && modes.Efi && !modes.Bios) { uefi = true; plan.Warnings.Add("Образ завантажується лише через UEFI — увімкнено UEFI."); }
             }
 
-            a.Add("-name"); a.Add(vm.Name ?? "VM");
+            a.Add("-name"); a.Add(Translit.ToAscii(vm.Name ?? "VM"));
             a.Add("-m"); a.Add(vm.RamMb.ToString());
             a.Add("-smp"); a.Add(Math.Max(1, vm.Cpus).ToString());
             a.Add("-machine"); a.Add(old ? "pc" : "q35");
@@ -114,7 +114,7 @@ namespace VibedVM.Core
         {
             if (string.IsNullOrEmpty(stderr)) return false;
             var s = stderr.ToLowerInvariant();
-            return s.Contains("whpx") || s.Contains("accel") || s.Contains("hypervisor");
+            return s.Contains("whpx") || s.Contains("no accelerator");
         }
     }
 }

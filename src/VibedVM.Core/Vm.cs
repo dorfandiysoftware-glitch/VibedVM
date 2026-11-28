@@ -69,7 +69,7 @@ namespace VibedVM.Core
             if (has(new[] { "reactos" })) return ReactOs;
             if (has(new[] { "templeos" })) return TempleOs;
             if (has(new[] { "freedos", "msdos", "kolibri" })) return Dos;
-            if (has(new[] { "android", "bliss", "aluminium" })) return Android;
+            if (has(new[] { "android", "bliss", "aluminium", "boot.img", "vendor_boot", "recovery.img", "super.img" })) return Android;
             if (has(new[] { "macos", "osx", "hackintosh" })) return MacOs;
             if (has(LinuxWords)) return Linux;
             matched = false;
@@ -141,6 +141,20 @@ namespace VibedVM.Core
             catch { return null; }
         }
 
+        /// <summary>Чи це образ Android boot.img (магічний рядок «ANDROID!»).</summary>
+        public static bool IsAndroidBoot(string path)
+        {
+            try
+            {
+                using (var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                {
+                    var b = new byte[8]; if (f.Read(b, 0, 8) < 8) return false;
+                    return Encoding.ASCII.GetString(b) == "ANDROID!";
+                }
+            }
+            catch { return false; }
+        }
+
         public static string ReadVolumeLabel(string path)
         {
             try { using (var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) return ReadVolumeLabel(f); }
@@ -168,6 +182,35 @@ namespace VibedVM.Core
         public bool IsoAttached { get; set; } = true;  // завантажуватись з образу (вимкни після встановлення)
     }
 
+    public static class Translit
+    {
+        static readonly string[] Map =
+        {
+            "а","a","б","b","в","v","г","h","ґ","g","д","d","е","e","є","ie","ж","zh","з","z","и","y","і","i","ї","i","й","i","к","k","л","l","м","m","н","n","о","o","п","p","р","r","с","s","т","t","у","u","ф","f","х","kh","ц","ts","ч","ch","ш","sh","щ","shch","ь","","ю","iu","я","ia","ы","y","э","e","ъ","","ё","e"
+        };
+
+        /// <summary>Кирилиця -> латиниця (для імен файлів/папок, які мусить прочитати QEMU). Інші не-ASCII символи -> «_».</summary>
+        public static string ToAscii(string s)
+        {
+            if (string.IsNullOrEmpty(s)) return s;
+            var sb = new StringBuilder();
+            foreach (var ch in s)
+            {
+                if (ch < 128) { sb.Append(ch); continue; }
+                var lower = char.ToLowerInvariant(ch).ToString();
+                int i = Array.IndexOf(Map, lower);
+                if (i >= 0 && i % 2 == 0)
+                {
+                    var t = Map[i + 1];
+                    if (char.IsUpper(ch) && t.Length > 0) t = char.ToUpperInvariant(t[0]) + t.Substring(1);
+                    sb.Append(t);
+                }
+                else sb.Append('_');
+            }
+            return sb.ToString();
+        }
+    }
+
     public static class VmStore
     {
         static readonly JsonSerializerOptions Opts = new JsonSerializerOptions { WriteIndented = true };
@@ -189,7 +232,7 @@ namespace VibedVM.Core
         {
             var bad = Path.GetInvalidFileNameChars();
             var sb = new StringBuilder();
-            foreach (var c in (name ?? "").Trim()) sb.Append(Array.IndexOf(bad, c) >= 0 ? '_' : c);
+            foreach (var c in Translit.ToAscii((name ?? "").Trim())) sb.Append(Array.IndexOf(bad, c) >= 0 ? '_' : c);
             var r = sb.ToString().Trim('.', ' ');
             return r.Length == 0 ? "VM" : r;
         }
