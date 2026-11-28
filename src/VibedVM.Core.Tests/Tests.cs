@@ -182,3 +182,56 @@ public class LaunchTests
         Assert.False(QemuLaunch.LooksLikeAccelFailure("file not found"));
     }
 }
+
+
+public class SmartTests
+{
+    static byte[] Iso(bool bios, bool efi)
+    {
+        var d = new byte[2048 * 30];
+        int vd = 0x8800; d[vd] = 0;
+        System.Text.Encoding.ASCII.GetBytes("CD001").CopyTo(d, vd + 1);
+        System.Text.Encoding.ASCII.GetBytes("EL TORITO SPECIFICATION").CopyTo(d, vd + 7);
+        BitConverter.GetBytes((uint)20).CopyTo(d, vd + 0x47);
+        int cat = 20 * 2048;
+        d[cat] = 1; d[cat + 1] = (byte)(bios ? 0 : 0xEF);
+        if (bios && efi) { d[cat + 64] = 0x91; d[cat + 65] = 0xEF; }
+        return d;
+    }
+
+    [Fact]
+    public void ElToritoModes()
+    {
+        var a = IsoProbe.ReadBootModes(new MemoryStream(Iso(true, false)));
+        Assert.True(a.Known && a.Bios && !a.Efi);
+        var b = IsoProbe.ReadBootModes(new MemoryStream(Iso(false, true)));
+        Assert.True(b.Known && !b.Bios && b.Efi);
+        var c = IsoProbe.ReadBootModes(new MemoryStream(Iso(true, true)));
+        Assert.True(c.Bios && c.Efi);
+        Assert.False(IsoProbe.ReadBootModes(new MemoryStream(new byte[100])).Known);
+    }
+
+    [Fact]
+    public void SmartSwitchesToBios_WhenIsoHasNoEfi()
+    {
+        var vm = new VmConfig { Name = "T", Uefi = true, IsoPath = @"C:\a.iso", Dir = @"C:\v" };
+        var modes = new BootModes { Known = true, Bios = true, Efi = false };
+        var p = QemuLaunch.Build(vm, @"C:\q\qemu-system-x86_64.exe", false, s => true, true, modes);
+        Assert.Null(p.Error);
+        Assert.DoesNotContain(p.Args, x => x.Contains("pflash"));
+        Assert.NotEmpty(p.Warnings);
+        var off = QemuLaunch.Build(vm, @"C:\q\qemu-system-x86_64.exe", false, s => true, false, modes);
+        Assert.Contains(off.Args, x => x.Contains("pflash"));
+    }
+
+    [Fact]
+    public void ScreenSizeAndDrop()
+    {
+        var vm = new VmConfig { Name = "T", Width = 1280, Height = 720 };
+        var p = QemuLaunch.Build(vm, @"C:\q\q.exe", false, s => true);
+        Assert.Contains("VGA,edid=on,xres=1280,yres=720", p.Args);
+        var d = QemuLaunch.Build(vm, @"C:\q\q.exe", false, s => true, true, default(BootModes), true);
+        Assert.Contains("std", d.Args);
+        Assert.True(QemuLaunch.LooksLikeScreenFailure("Property 'VGA.xres' not found"));
+    }
+}

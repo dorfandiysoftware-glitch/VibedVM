@@ -35,13 +35,19 @@ namespace VibedVM.Core
         }
 
         /// <summary>Будує командний рядок QEMU для ВМ. forceTcg — запуск без WHPX.</summary>
-        public static LaunchPlan Build(VmConfig vm, string qemuExe, bool forceTcg, Func<string, bool> fileExists)
+        public static LaunchPlan Build(VmConfig vm, string qemuExe, bool forceTcg, Func<string, bool> fileExists, bool smart = false, BootModes modes = default(BootModes), bool dropScreen = false)
         {
             var plan = new LaunchPlan { Exe = qemuExe };
             if (string.IsNullOrEmpty(qemuExe) || !fileExists(qemuExe)) { plan.Error = "QEMU не знайдено. Перевір шлях у налаштуваннях."; return plan; }
             string qdir = Path.GetDirectoryName(qemuExe);
             var a = plan.Args;
             bool old = OldMachine(vm.Preset);
+            bool uefi = vm.Uefi;
+            if (smart && modes.Known)
+            {
+                if (uefi && !modes.Efi && modes.Bios) { uefi = false; plan.Warnings.Add("Образ не має UEFI-завантаження — запущено в режимі BIOS."); }
+                else if (!uefi && modes.Efi && !modes.Bios) { uefi = true; plan.Warnings.Add("Образ завантажується лише через UEFI — увімкнено UEFI."); }
+            }
 
             a.Add("-name"); a.Add(vm.Name ?? "VM");
             a.Add("-m"); a.Add(vm.RamMb.ToString());
@@ -71,7 +77,7 @@ namespace VibedVM.Core
             a.Add("-boot"); a.Add(bootIso ? "order=dc,menu=on" : "order=c,menu=on");
 
             // прошивка
-            if (vm.Uefi)
+            if (uefi)
             {
                 string code = Path.Combine(qdir, "share", "edk2-x86_64-code.fd");
                 string vars = Path.Combine(qdir, "share", "edk2-i386-vars.fd");
@@ -84,11 +90,23 @@ namespace VibedVM.Core
             if (vm.Tpm) plan.Warnings.Add("TPM 2.0 потребує swtpm, який поки не підключено — ВМ запущено без TPM. Для Windows 11 у інсталяторі використай обхід перевірки.");
 
             // відео, мережа, ввід
-            a.Add("-vga"); a.Add("std");
+            if (vm.Width > 0 && vm.Height > 0 && !dropScreen)
+            {
+                a.Add("-vga"); a.Add("none");
+                a.Add("-device"); a.Add("VGA,edid=on,xres=" + vm.Width + ",yres=" + vm.Height);
+            }
+            else { a.Add("-vga"); a.Add("std"); }
             a.Add("-nic"); a.Add("user,model=" + (old ? "rtl8139" : "e1000"));
             if (!old) { a.Add("-device"); a.Add("qemu-xhci"); } else { a.Add("-usb"); }
             a.Add("-device"); a.Add("usb-tablet");
             return plan;
+        }
+
+        public static bool LooksLikeScreenFailure(string stderr)
+        {
+            if (string.IsNullOrEmpty(stderr)) return false;
+            var s = stderr.ToLowerInvariant();
+            return s.Contains("xres") || s.Contains("edid") || s.Contains("property");
         }
 
         /// <summary>Чи схожий текст помилки QEMU на проблему з WHPX/прискоренням.</summary>

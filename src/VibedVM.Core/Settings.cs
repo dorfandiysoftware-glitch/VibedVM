@@ -13,6 +13,9 @@ namespace VibedVM.Core
         public uint? SeedColor { get; set; }
         public bool CrashLogs { get; set; } = true;
         public string QemuPath { get; set; }
+        public string SmartMode { get; set; } = "on";   // on | off | perVm
+        public bool BlurOn { get; set; }
+        public string BlurType { get; set; } = "mica";   // mica | micaalt | acrylic
 
         static readonly JsonSerializerOptions Opts = new JsonSerializerOptions { WriteIndented = true };
 

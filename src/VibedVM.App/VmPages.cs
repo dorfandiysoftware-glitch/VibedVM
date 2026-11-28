@@ -109,22 +109,36 @@ namespace VibedVM.App
         {
             var sp = new StackPanel { Spacing = 14, MaxWidth = 900 * K, HorizontalAlignment = HorizontalAlignment.Center };
             sp.Margin = new Thickness(0, 10, 0, 0);
-            sp.Children.Add(T("Нова віртуальна машина · крок " + _wz + " з 3", 13, false, true));
+            sp.Children.Add(T("Нова віртуальна машина · крок " + _wz + " з " + WzTotal, 13, false, true));
             switch (_wz)
             {
                 case 1: WzName(sp); break;
                 case 2: WzIso(sp); break;
-                default: WzSpecs(sp, false); break;
+                case 3: WzSpecs(sp, false); break;
+                default: WzExtra(sp); break;
             }
             if (!string.IsNullOrEmpty(_wzError)) sp.Children.Add(T(_wzError, 14));
             if (!string.IsNullOrEmpty(_wzBusy)) { sp.Children.Add(T(_wzBusy, 14, false, true)); sp.Children.Add(new ProgressBar { IsIndeterminate = true }); }
             return sp;
         }
 
+        int WzTotal { get { return _s.SmartMode == "perVm" ? 4 : 3; } }
+
+        void WzExtra(StackPanel sp)
+        {
+            sp.Children.Add(T("Додатково", 30, true));
+            sp.Children.Add(T("Розумне розпізнавання і виправлення помилок для цієї ВМ.", 15, false, true));
+            var t = new ToggleSwitch { Header = "Розумний режим", IsOn = _vm.Smart, OnContent = "Увімкнено", OffContent = "Вимкнено" };
+            t.Toggled += (s, e) => _vm.Smart = t.IsOn;
+            sp.Children.Add(t);
+        }
+
+        bool SmartFor(VmConfig vm) { return _s.SmartMode == "on" || (_s.SmartMode == "perVm" && vm.Smart); }
+
         void WizardFooter(StackPanel left, StackPanel right)
         {
             if (_wz > 1) left.Children.Add(Btn("Назад", () => { _wzError = null; _wz--; Render(); }, false));
-            if (_wz == 3) right.Children.Add(Btn("Створити ВМ", () => _ = CreateVmAsync(), true, _wzBusy == null));
+            if (_wz == WzTotal) right.Children.Add(Btn("Створити ВМ", () => _ = CreateVmAsync(), true, _wzBusy == null));
             else right.Children.Add(Btn("Далі", WizardNext));
         }
 
@@ -139,7 +153,7 @@ namespace VibedVM.App
 
         TextBox Box(string value, Action<string> changed, string placeholder = null)
         {
-            var tb = new TextBox { Text = value ?? "", PlaceholderText = placeholder ?? "", FontSize = 16, Padding = new Thickness(12, 10, 12, 10), CornerRadius = new CornerRadius(_p.ButtonRadius * 0.6) };
+            var tb = new TextBox { Text = value ?? "", PlaceholderText = placeholder ?? "", FontSize = 16 * K, Padding = new Thickness(14 * K, 10 * K, 14 * K, 10 * K), CornerRadius = new CornerRadius(_p.ButtonRadius * 0.6) };
             tb.TextChanged += (s, e) => changed(tb.Text);
             return tb;
         }
@@ -204,9 +218,7 @@ namespace VibedVM.App
             {
                 // диск
                 sp.Children.Add(T("Розмір диска ВМ, ГБ", 15, true));
-                var nb = new NumberBox { Minimum = 1, Maximum = 4096, Value = _vm.DiskGb, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline, SmallChange = 5, LargeChange = 20, Width = 220 * K, HorizontalAlignment = HorizontalAlignment.Left };
-                nb.ValueChanged += (s, e) => { if (!double.IsNaN(nb.Value)) _vm.DiskGb = (int)nb.Value; };
-                sp.Children.Add(nb);
+                sp.Children.Add(NumField(_vm.DiskGb, 1, 4096, 5, n => _vm.DiskGb = n));
 
                 // розташування
                 sp.Children.Add(T("Де зберігати ВМ", 15, true));
@@ -284,6 +296,12 @@ namespace VibedVM.App
             var att = new ToggleSwitch { Header = "Підключити образ ОС (завантажуватись з нього)", IsOn = _vm.IsoAttached };
             att.Toggled += (s, e) => _vm.IsoAttached = att.IsOn;
             sp.Children.Add(att);
+            if (_s.SmartMode == "perVm")
+            {
+                var sm = new ToggleSwitch { Header = "Розумний режим для цієї ВМ", IsOn = _vm.Smart, OnContent = "Увімкнено", OffContent = "Вимкнено" };
+                sm.Toggled += (s, e) => _vm.Smart = sm.IsOn;
+                sp.Children.Add(sm);
+            }
             WzSpecs(sp, true);
             if (!string.IsNullOrEmpty(_wzError)) sp.Children.Add(T(_wzError, 14));
             return sp;
@@ -296,6 +314,28 @@ namespace VibedVM.App
             if (i >= 0) _vms[i] = _vm;
             VmStore.Save(_vmsPath, _vms);
             Go(Step.Main);
+        }
+
+        UIElement NumField(int value, int min, int max, int step, Action<int> changed)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Left };
+            var tb = new TextBox { Text = value.ToString(), Width = 130 * K, FontSize = 16 * K, Padding = new Thickness(14 * K, 10 * K, 14 * K, 10 * K), VerticalAlignment = VerticalAlignment.Center };
+            bool busy = false;
+            Action<int> set = n =>
+            {
+                n = Math.Max(min, Math.Min(max, n));
+                busy = true; tb.Text = n.ToString(); busy = false; changed(n);
+            };
+            tb.TextChanged += (s, e) =>
+            {
+                if (busy) return;
+                int n; if (int.TryParse(tb.Text, out n)) changed(Math.Max(min, Math.Min(max, n)));
+            };
+            tb.LostFocus += (s, e) => { int n; if (!int.TryParse(tb.Text, out n)) n = value; set(n); };
+            row.Children.Add(tb);
+            row.Children.Add(Btn("−", () => { int n; int.TryParse(tb.Text, out n); set(n - step); }, false));
+            row.Children.Add(Btn("+", () => { int n; int.TryParse(tb.Text, out n); set(n + step); }, false));
+            return row;
         }
 
         string FreeSpaceText(string dir)
@@ -320,8 +360,9 @@ namespace VibedVM.App
             if (_running.TryGetValue(vm.Id, out p)) { try { p.Kill(true); } catch { } }
         }
 
-        async Task LaunchVmAsync(VmConfig vm, bool forceTcg)
+        async Task LaunchVmAsync(VmConfig vm, bool forceTcg, bool dropScreen = false)
         {
+            bool smart = SmartFor(vm);
             _vmNotes.Remove(vm.Id);
             var qemu = _s.QemuPath ?? _qPath;
             if (qemu == null || !File.Exists(qemu)) qemu = QemuService.Detect(null);
@@ -348,7 +389,13 @@ namespace VibedVM.App
             }
             catch { }
 
-            var plan = QemuLaunch.Build(vm, qemu, forceTcg, File.Exists);
+            BootModes modes = default(BootModes);
+            if (smart && !string.IsNullOrEmpty(vm.IsoPath) && vm.IsoAttached && QemuLaunch.ImageFormat(vm.IsoPath) == "iso")
+            {
+                var isoPath = vm.IsoPath;
+                modes = await Task.Run(() => IsoProbe.ReadBootModes(isoPath));
+            }
+            var plan = QemuLaunch.Build(vm, qemu, forceTcg, File.Exists, smart, modes, dropScreen);
             if (plan.Error != null) { _vmNotes[vm.Id] = plan.Error; Render(); return; }
             try
             {
@@ -360,7 +407,9 @@ namespace VibedVM.App
                 p.Start();
                 var errTask = p.StandardError.ReadToEndAsync();
                 _running[vm.Id] = p;
+                _ = ThemeVmWindowAsync(p);
                 var notes = new List<string>(plan.Warnings);
+                if (dropScreen) notes.Add("QEMU не прийняв заданий розмір екрана — ВМ запущено з автоматичним розміром.");
                 if (forceTcg && vm.Accel == "auto") notes.Add("WHPX недоступний (увімкни компонент Windows «Платформа гіпервізора Windows») — ВМ запущено без прискорення, буде повільно.");
                 if (notes.Count > 0) _vmNotes[vm.Id] = string.Join("\n", notes);
                 p.Exited += async (s, e) =>
@@ -374,9 +423,10 @@ namespace VibedVM.App
                         if (code != 0)
                         {
                             bool fast = (DateTime.UtcNow - started).TotalSeconds < 20;
-                            if (fast && !forceTcg && vm.Accel == "auto" && QemuLaunch.LooksLikeAccelFailure(err)) { await LaunchVmAsync(vm, true); return; }
+                            if (fast && smart && !forceTcg && vm.Accel == "auto" && QemuLaunch.LooksLikeAccelFailure(err)) { await LaunchVmAsync(vm, true, dropScreen); return; }
+                            if (fast && smart && !dropScreen && vm.Width > 0 && QemuLaunch.LooksLikeScreenFailure(err)) { await LaunchVmAsync(vm, forceTcg, true); return; }
                             var t = (err ?? "").Trim(); if (t.Length > 500) t = t.Substring(0, 500) + "…";
-                            _vmNotes[vm.Id] = "QEMU завершився з кодом " + code + (t.Length > 0 ? ": " + t : "");
+                            _vmNotes[vm.Id] = "QEMU завершився з кодом " + code + (t.Length > 0 ? ": " + t : "") + (!smart && QemuLaunch.LooksLikeAccelFailure(err) ? "\nУвімкни розумний режим у налаштуваннях — він може обійти це сам." : "");
                         }
                         else _vmNotes.Remove(vm.Id);
                         if (_step == Step.Main) Render();
@@ -385,6 +435,29 @@ namespace VibedVM.App
             }
             catch (Exception ex) { _running.Remove(vm.Id); _vmNotes[vm.Id] = "Не вдалося запустити: " + ex.Message; }
             if (_step == Step.Main) Render();
+        }
+
+        async Task ThemeVmWindowAsync(Process p)
+        {
+            var bg = _p.Bg; var tx = _p.Text; var bd = _p.Outline; bool dark = _p.Dark;
+            for (int i = 0; i < 60; i++)
+            {
+                await Task.Delay(250);
+                try
+                {
+                    p.Refresh();
+                    if (p.HasExited) return;
+                    var h = p.MainWindowHandle;
+                    if (h != IntPtr.Zero)
+                    {
+                        WindowTheming.Apply(h, bg, tx, bd, dark);
+                        await Task.Delay(1500);
+                        if (!p.HasExited) WindowTheming.Apply(h, bg, tx, bd, dark);
+                        return;
+                    }
+                }
+                catch { return; }
+            }
         }
 
         // ---------- логіка ----------

@@ -17,7 +17,7 @@ namespace VibedVM.App
 {
     public sealed partial class SetupWindow : Window
     {
-        enum Step { Welcome, Qemu, Style, Crash, Done, Main, NewVm, EditVm, Settings }
+        enum Step { Welcome, Qemu, Style, Crash, Smart, Done, Main, NewVm, EditVm, Settings }
         enum QState { Checking, Found, Missing, Downloading, Failed }
 
         sealed class ThemeInfo { public string Id, Name; public bool Ready; }
@@ -39,6 +39,7 @@ namespace VibedVM.App
         readonly string _settingsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VibedVM", "settings.json");
         readonly AppSettings _s;
         Palette _p;
+        string _bd = "none";
         Step _step;
         QState _q = QState.Checking;
         string _qMsg = "", _qPath, _qVersion;
@@ -69,7 +70,14 @@ namespace VibedVM.App
             bool dark = Palette.SystemDark();
             if (_s.Theme == "win11") _p = Palette.Win11(dark);
             else _p = Palette.Md3(_s.SeedColor.HasValue ? Rgb.FromUInt(_s.SeedColor.Value) : new Rgb(0x67, 0x50, 0xA4), dark);
-            try { SystemBackdrop = _p.Mica ? new MicaBackdrop() : null; } catch { }
+            _bd = _s.BlurOn ? (_s.BlurType ?? "mica") : (_p.Mica ? "mica" : "none");
+            try
+            {
+                SystemBackdrop = _bd == "mica" ? new MicaBackdrop()
+                    : _bd == "micaalt" ? new MicaBackdrop { Kind = Microsoft.UI.Composition.SystemBackdrops.MicaKind.BaseAlt }
+                    : _bd == "acrylic" ? (SystemBackdrop)new DesktopAcrylicBackdrop() : null;
+            }
+            catch { }
         }
 
         static SolidColorBrush B(Color c) { return new SolidColorBrush(c); }
@@ -155,7 +163,6 @@ namespace VibedVM.App
             set(new[] { "ToggleSwitchKnobFillOff", "ToggleSwitchKnobFillOffPointerOver", "ToggleSwitchKnobFillOffPressed" }, _p.TextDim);
             set(new[] { "ToggleSwitchContainerBackground", "ToggleSwitchContainerBackgroundPointerOver", "ToggleSwitchContainerBackgroundPressed" }, Colors.Transparent);
             r["ControlContentThemeFontSize"] = 15 * K;
-            r["TextControlThemeMinHeight"] = 32 * K;
             double cr = _p.Mica ? 4 : 14;
             r["ControlCornerRadius"] = new CornerRadius(cr);
             r["OverlayCornerRadius"] = new CornerRadius(_p.Mica ? 8 : 20);
@@ -164,7 +171,7 @@ namespace VibedVM.App
         void Render()
         {
             BuildPalette();
-            var root = new Grid { Background = B(_p.Mica ? Colors.Transparent : _p.Bg), RequestedTheme = _p.Dark ? ElementTheme.Dark : ElementTheme.Light };
+            var root = new Grid { Background = B(_bd == "none" ? _p.Bg : (_p.Mica ? Colors.Transparent : Color.FromArgb(150, _p.Bg.R, _p.Bg.G, _p.Bg.B))), RequestedTheme = _p.Dark ? ElementTheme.Dark : ElementTheme.Light };
             ApplyControlResources(root.Resources);
             for (int i = 0; i < 4; i++)
                 root.RowDefinitions.Add(new RowDefinition { Height = i == 2 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
@@ -198,7 +205,7 @@ namespace VibedVM.App
                 header = back;
             }
             else if (_step != Step.Welcome && _step != Step.Main)
-                header = T("Крок " + (int)_step + " з 4", 13, false, true);
+                header = T("Крок " + (int)_step + " з 5", 13, false, true);
             if (header != null)
             {
                 ((FrameworkElement)header).Margin = new Thickness(40, 8, 40, 0);
@@ -212,6 +219,7 @@ namespace VibedVM.App
                 case Step.Qemu: body = QemuPage(); break;
                 case Step.Style: body = StylePage(); break;
                 case Step.Crash: body = CrashPage(); break;
+                case Step.Smart: body = SmartPage(); break;
                 case Step.Done: body = DonePage(); break;
                 case Step.NewVm: body = WizardPage(); break;
                 case Step.EditVm: body = EditVmPage(); break;
@@ -227,7 +235,7 @@ namespace VibedVM.App
             var left = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
             var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
             FooterButtons(left, right);
-            bool inSetup = _step == Step.Welcome || _step == Step.Qemu || _step == Step.Style || _step == Step.Crash || _step == Step.Done;
+            bool inSetup = _step == Step.Welcome || _step == Step.Qemu || _step == Step.Style || _step == Step.Crash || _step == Step.Smart || _step == Step.Done;
             if (inSetup) right.Children.Add(DesignButton());
             Grid.SetColumn(right, 1);
             footer.Children.Add(left); footer.Children.Add(right);
@@ -250,6 +258,10 @@ namespace VibedVM.App
                     break;
                 case Step.Crash:
                     left.Children.Add(Btn("Назад", () => Go(Step.Style), false));
+                    right.Children.Add(Btn("Далі", () => Go(Step.Smart)));
+                    break;
+                case Step.Smart:
+                    left.Children.Add(Btn("Назад", () => Go(Step.Crash), false));
                     right.Children.Add(Btn("Далі", () => Go(Step.Done)));
                     break;
                 case Step.NewVm:
@@ -260,7 +272,7 @@ namespace VibedVM.App
                     right.Children.Add(Btn("Зберегти", SaveEdit));
                     break;
                 case Step.Done:
-                    left.Children.Add(Btn("Назад", () => Go(Step.Crash), false));
+                    left.Children.Add(Btn("Назад", () => Go(Step.Smart), false));
                     right.Children.Add(Btn("Завершити", () => { _s.SetupDone = true; _s.QemuPath = _qPath ?? _s.QemuPath; _s.Save(_settingsPath); Go(Step.Main); }));
                     break;
             }
@@ -353,6 +365,21 @@ namespace VibedVM.App
                 wrap.Children.Add(Tile(c, id == _s.Theme, t.Ready, () => { _s.Theme = id; Render(); }, 188));
             }
             sp.Children.Add(wrap);
+            var bt = new ToggleSwitch { Header = "Прозорість / розмиття вікна", IsOn = _s.BlurOn, OnContent = "Увімкнено", OffContent = "Вимкнено" };
+            bt.Toggled += (s2, e2) => { if (_s.BlurOn != bt.IsOn) { _s.BlurOn = bt.IsOn; Render(); } };
+            sp.Children.Add(bt);
+            if (_s.BlurOn)
+            {
+                var bc = new ComboBox { Width = 380 * K, Header = "Тип" };
+                bc.Items.Add("Mica (тонке, під колір шпалер)"); bc.Items.Add("Mica Alt (темніше, для вікон із заголовком)"); bc.Items.Add("Acrylic (справжнє розмиття)");
+                bc.SelectedIndex = _s.BlurType == "acrylic" ? 2 : _s.BlurType == "micaalt" ? 1 : 0;
+                bc.SelectionChanged += (s2, e2) =>
+                {
+                    var t = bc.SelectedIndex == 2 ? "acrylic" : bc.SelectedIndex == 1 ? "micaalt" : "mica";
+                    if (_s.BlurType != t) { _s.BlurType = t; Render(); }
+                };
+                sp.Children.Add(bc);
+            }
             if (_s.Theme == "md3")
             {
                 var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
@@ -422,6 +449,30 @@ namespace VibedVM.App
             return sp;
         }
 
+        UIElement SmartTiles()
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal };
+            Action<string, string, string> add = (id, name, desc) =>
+            {
+                var c = new StackPanel { Spacing = 4 };
+                c.Children.Add(T(name, 16, true)); c.Children.Add(T(desc, 12, false, true));
+                row.Children.Add(Tile(c, _s.SmartMode == id, true, () => { _s.SmartMode = id; Render(); }, 240));
+            };
+            add("on", "Так", "Для всіх ВМ");
+            add("off", "Ні", "Нічого не виправляти автоматично");
+            add("perVm", "Так, але для вибраних ВМ", "Вмикається окремо для кожної ВМ у налаштуваннях");
+            return row;
+        }
+
+        UIElement SmartPage()
+        {
+            var sp = new StackPanel { Spacing = 14, MaxWidth = 900 * K, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+            sp.Children.Add(T("Розумне розпізнавання і виправлення помилок", 30, true));
+            sp.Children.Add(T("Увімкнути? VibedVM перевіряє образ (чи завантажується він через BIOS чи UEFI), підбирає режим і сам виправляє типові збої запуску: недоступний WHPX, непідтримуваний розмір екрана та подібні.", 16, false, true));
+            sp.Children.Add(SmartTiles());
+            return sp;
+        }
+
         UIElement DonePage()
         {
             var sp = new StackPanel { Spacing = 12, MaxWidth = 720 * K, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
@@ -429,6 +480,7 @@ namespace VibedVM.App
             sp.Children.Add(T("QEMU: " + (_qPath ?? _s.QemuPath ?? "не встановлено (можна пізніше)"), 15, false, true));
             sp.Children.Add(T("Тема: " + ThemeName(_s.Theme), 15, false, true));
             sp.Children.Add(T("Розкладка: " + _s.Layout, 15, false, true));
+            sp.Children.Add(T("Розумний режим: " + (_s.SmartMode == "on" ? "так" : _s.SmartMode == "off" ? "ні" : "для вибраних ВМ"), 15, false, true));
             sp.Children.Add(T("Журнали збоїв: " + (_s.CrashLogs ? "зберігати локально" : "вимкнено"), 15, false, true));
             return sp;
         }
@@ -443,6 +495,8 @@ namespace VibedVM.App
             var ts = new ToggleSwitch { Header = "Зберігати журнали збоїв локально", IsOn = _s.CrashLogs, OnContent = "Увімкнено", OffContent = "Вимкнено" };
             ts.Toggled += (s, e) => { _s.CrashLogs = ts.IsOn; _s.Save(_settingsPath); };
             sp.Children.Add(ts);
+            sp.Children.Add(T("Розумне розпізнавання і виправлення помилок", 18, true));
+            sp.Children.Add(SmartTiles());
             sp.Children.Add(T("QEMU", 18, true));
             sp.Children.Add(T(_s.QemuPath ?? _qPath ?? "Шлях ще не визначено", 14, false, true));
             sp.Children.Add(Btn("Перевірити QEMU знову", () => { Go(Step.Qemu); }, false));

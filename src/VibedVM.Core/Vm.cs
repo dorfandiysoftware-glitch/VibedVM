@@ -77,8 +77,54 @@ namespace VibedVM.Core
         }
     }
 
+    public struct BootModes
+    {
+        public bool Known, Bios, Efi;
+    }
+
     public static class IsoProbe
     {
+        /// <summary>Читає El Torito: чи є в образі завантаження BIOS і/або UEFI.</summary>
+        public static BootModes ReadBootModes(Stream s)
+        {
+            var r = new BootModes();
+            try
+            {
+                if (s.Length < 0x8800 + 2048) return r;
+                var d = new byte[2048];
+                s.Position = 0x8800; if (Fill(s, d) < 2048) return r;
+                if (d[0] != 0 || d[1] != (byte)'C' || d[2] != (byte)'D' || d[3] != (byte)'0' || d[4] != (byte)'0' || d[5] != (byte)'1') return r;
+                var sig = System.Text.Encoding.ASCII.GetString(d, 7, 23);
+                if (!sig.StartsWith("EL TORITO SPECIFICATION")) return r;
+                long lba = BitConverter.ToUInt32(d, 0x47);
+                long pos = lba * 2048;
+                if (pos + 2048 > s.Length) return r;
+                var cat = new byte[2048];
+                s.Position = pos; if (Fill(s, cat) < 2048) return r;
+                if (cat[0] != 1) return r;
+                r.Known = true;
+                Action<byte> mark = pl => { if (pl == 0) r.Bios = true; else if (pl == 0xEF) r.Efi = true; };
+                mark(cat[1]);
+                for (int i = 64; i + 32 <= cat.Length; i += 32)
+                    if (cat[i] == 0x90 || cat[i] == 0x91) mark(cat[i + 1]);
+            }
+            catch { }
+            return r;
+        }
+
+        public static BootModes ReadBootModes(string path)
+        {
+            try { using (var f = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite)) return ReadBootModes(f); }
+            catch { return new BootModes(); }
+        }
+
+        static int Fill(Stream s, byte[] b)
+        {
+            int got = 0;
+            while (got < b.Length) { int n = s.Read(b, got, b.Length - got); if (n <= 0) break; got += n; }
+            return got;
+        }
+
         /// <summary>Мітка тома з ISO 9660 (Primary Volume Descriptor), або null.</summary>
         public static string ReadVolumeLabel(Stream s)
         {
@@ -118,6 +164,7 @@ namespace VibedVM.Core
         public int Height { get; set; }
         public bool Uefi { get; set; }
         public bool Tpm { get; set; }
+        public bool Smart { get; set; }                // розумний режим для цієї ВМ (коли глобально «для вибраних»)
         public bool IsoAttached { get; set; } = true;  // завантажуватись з образу (вимкни після встановлення)
     }
 
