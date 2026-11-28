@@ -106,7 +106,7 @@ namespace VibedVM.App
             }
         }
 
-        void DetLog(string msg) { AddLog(_detLog, msg); }
+        void DetLog(string msg) { AddLog(_detLog, msg); AddLog(_vmLog, "[детектор] " + msg); }
 
         UIElement LogPanel()
         {
