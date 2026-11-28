@@ -517,16 +517,11 @@ namespace VibedVM.App
             }
             bool arm = kind == ImageKind.AndroidBoot;
 
-            // WHPX: перевіряємо реально, а не вгадуємо за помилкою
+            // WHPX: лише інформація; рішення ухвалює сам QEMU (якщо WHPX не запуститься, розумний режим перезапустить без нього)
             if (!arm && !forceTcg && (vm.Accel ?? "auto") == "auto")
             {
                 string whpInfo; bool whp = PathUtil.WhpAvailable(out whpInfo);
-                DetLog("WHPX (Windows Hypervisor Platform): " + (whp ? "доступний" : "недоступний") + " [" + whpInfo + "].");
-                if (!whp)
-                {
-                    if (smart) { forceTcg = true; DetLog("Запуск без прискорення (TCG) — буде повільніше."); }
-                    else DetLog("Увімкни розумний режим або встанови компонент «Платформа гіпервізора Windows».");
-                }
+                DetLog("WHPX: спроба запуску з прискоренням (діагностика Windows: " + (whp ? "платформа є" : "платформа не повідомила про гіпервізор") + " [" + whpInfo + "]).");
             }
 
             // кирилиця в шляхах: QEMU її не відкриває
