@@ -35,8 +35,8 @@ namespace VibedVM.App
             sp.Children.Add(T("VibedVM", 34, true));
 
             var bar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-            bar.Children.Add(ToolButton("＋", "Створити ВМ", big, () => Go(Step.NewVm), true));
-            bar.Children.Add(ToolButton("⚙", "Налаштування", big, () => Go(Step.Settings), false));
+            bar.Children.Add(ToolButton("\uE710", "Створити ВМ", big, () => Go(Step.NewVm), true));
+            bar.Children.Add(ToolButton("\uE713", "Налаштування", big, () => Go(Step.Settings), false));
             sp.Children.Add(bar);
 
             if (_vms.Count == 0)
@@ -56,27 +56,34 @@ namespace VibedVM.App
                     info.Children.Add(T(v.Name, 17, true));
                     info.Children.Add(T(PresetName(v.Preset) + " · " + v.RamMb + " МБ · диск " + v.DiskGb + " ГБ · " + v.Cpus + " ядер", 13, false, true));
                     if (!string.IsNullOrEmpty(v.IsoPath)) info.Children.Add(T(v.IsoPath, 12, false, true));
+                    if (_running.ContainsKey(v.Id)) info.Children.Add(T("Працює", 13, true));
+                    string note;
+                    if (_vmNotes.TryGetValue(v.Id, out note)) info.Children.Add(T(note, 12));
                     c.Children.Add(info);
                     var acts = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, VerticalAlignment = VerticalAlignment.Center };
-                    acts.Children.Add(Btn("⚙ Налаштування ВМ", () => { StartEdit(v); Go(Step.EditVm); }, true));
-                    acts.Children.Add(Btn("Прибрати", () => { _vms.Remove(v); VmStore.Save(_vmsPath, _vms); Render(); }, false));
+                    bool running = _running.ContainsKey(v.Id);
+                    if (running) acts.Children.Add(Btn("Зупинити", () => StopVm(v), true));
+                    else acts.Children.Add(Btn("Запустити", () => _ = LaunchVmAsync(v, false), true));
+                    acts.Children.Add(Btn("Налаштування ВМ", () => { StartEdit(v); Go(Step.EditVm); }, false, !running));
+                    acts.Children.Add(Btn("Прибрати", () => { _vms.Remove(v); VmStore.Save(_vmsPath, _vms); Render(); }, false, !running));
                     Grid.SetColumn(acts, 1); c.Children.Add(acts);
                     wrap.Children.Add(Tile(c, false, true, () => { }, 900));
                 }
                 sp.Children.Add(wrap);
-                sp.Children.Add(T("Запуск ВМ буде в наступній збірці.", 13, false, true));
+                sp.Children.Add(T("Після встановлення ОС відкрий «Налаштування ВМ» і вимкни підключення образу, щоб ВМ завантажувалась з диска.", 13, false, true));
             }
             return sp;
         }
 
-        UIElement ToolButton(string icon, string text, bool big, Action click, bool filled)
+        UIElement ToolButton(string glyph, string text, bool big, Action click, bool filled)
         {
-            if (!big) return Btn(icon + " " + text, click, filled);
+            if (!big) return Btn(text, click, filled);
             var b = Btn("", click, filled);
-            var st = new StackPanel { Spacing = 4, HorizontalAlignment = HorizontalAlignment.Center };
-            var ic = T(icon, 28, true); ic.Foreground = new SolidColorBrush(filled ? _p.OnAccent : _p.Text); ic.HorizontalAlignment = HorizontalAlignment.Center;
-            var tx = T(text, 13, true); tx.Foreground = new SolidColorBrush(filled ? _p.OnAccent : _p.Text); tx.HorizontalAlignment = HorizontalAlignment.Center;
-            st.Children.Add(ic); st.Children.Add(tx);
+            var fg = new SolidColorBrush(filled ? _p.OnAccent : _p.Text);
+            var st = new StackPanel { Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center };
+            st.Children.Add(new FontIcon { Glyph = glyph, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"), FontSize = 26 * K, Foreground = fg, HorizontalAlignment = HorizontalAlignment.Center });
+            var tx = T(text, 13, true); tx.Foreground = fg; tx.HorizontalAlignment = HorizontalAlignment.Center;
+            st.Children.Add(tx);
             b.Content = st; b.Padding = new Thickness(22 * K, 12 * K, 22 * K, 12 * K); b.MinWidth = 120 * K;
             return b;
         }
@@ -149,8 +156,8 @@ namespace VibedVM.App
             sp.Children.Add(T("Обери ISO чи інший формат для твоєї ВМ", 30, true));
             sp.Children.Add(T("Підійде .iso, .img, .vhd/.vhdx, .qcow2, .vmdk. VibedVM сам спробує впізнати систему.", 15, false, true));
             var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
-            row.Children.Add(Btn("📂 Обрати файл…", () => _ = PickIsoAsync()));
-            row.Children.Add(Btn("⬇ Завантажити образ ОС", OpenOsDownloader, false));
+            row.Children.Add(Btn("Обрати файл…", () => _ = PickIsoAsync()));
+            row.Children.Add(Btn("Завантажити образ ОС", OpenOsDownloader, false));
             sp.Children.Add(row);
             sp.Children.Add(T(string.IsNullOrEmpty(_vm.IsoPath) ? "Файл не обрано." : _vm.IsoPath, 14, false, true));
             if (_preset != null)
@@ -161,7 +168,7 @@ namespace VibedVM.App
         {
             if (!edit) sp.Children.Add(T("Обери характеристики твоєї ВМ", 30, true));
             if (_presetMatched)
-                sp.Children.Add(T("✓ Виявлено " + _preset.Name + " — підібрано найкращі налаштування. " + (_preset.Note ?? ""), 15, true));
+                sp.Children.Add(T("Виявлено " + _preset.Name + " — підібрано найкращі налаштування. " + (_preset.Note ?? ""), 15, true));
             else
                 sp.Children.Add(T("Систему не впізнано, обрано загальний пресет. Налаштуй вручну.", 15, false, true));
 
@@ -271,9 +278,12 @@ namespace VibedVM.App
             sp.Children.Add(Box(_vm.Name, v => _vm.Name = v, "Назва"));
             sp.Children.Add(T("Образ ОС", 15, true));
             var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
-            row.Children.Add(Btn("📂 Змінити образ…", () => _ = PickIsoAsync(), false));
+            row.Children.Add(Btn("Змінити образ…", () => _ = PickIsoAsync(), false));
             sp.Children.Add(row);
             sp.Children.Add(T(string.IsNullOrEmpty(_vm.IsoPath) ? "Файл не обрано." : _vm.IsoPath, 13, false, true));
+            var att = new ToggleSwitch { Header = "Підключити образ ОС (завантажуватись з нього)", IsOn = _vm.IsoAttached };
+            att.Toggled += (s, e) => _vm.IsoAttached = att.IsOn;
+            sp.Children.Add(att);
             WzSpecs(sp, true);
             if (!string.IsNullOrEmpty(_wzError)) sp.Children.Add(T(_wzError, 14));
             return sp;
@@ -298,6 +308,83 @@ namespace VibedVM.App
                 return "Вільно на диску " + root + ": " + free.ToString("0.0") + " ГБ" + (free < _vm.DiskGb ? " — менше, ніж розмір диска ВМ" : "");
             }
             catch { return ""; }
+        }
+
+        // ---------- запуск ----------
+        readonly Dictionary<string, Process> _running = new Dictionary<string, Process>();
+        readonly Dictionary<string, string> _vmNotes = new Dictionary<string, string>();
+
+        void StopVm(VmConfig vm)
+        {
+            Process p;
+            if (_running.TryGetValue(vm.Id, out p)) { try { p.Kill(true); } catch { } }
+        }
+
+        async Task LaunchVmAsync(VmConfig vm, bool forceTcg)
+        {
+            _vmNotes.Remove(vm.Id);
+            var qemu = _s.QemuPath ?? _qPath;
+            if (qemu == null || !File.Exists(qemu)) qemu = QemuService.Detect(null);
+            if (qemu != null) { _qPath = qemu; _s.QemuPath = qemu; _s.Save(_settingsPath); }
+
+            // диск, якщо ще не створено
+            try
+            {
+                if (qemu != null && !string.IsNullOrEmpty(vm.DiskFile) && !File.Exists(vm.DiskFile))
+                {
+                    var img = Path.Combine(Path.GetDirectoryName(qemu), "qemu-img.exe");
+                    if (File.Exists(img))
+                    {
+                        Directory.CreateDirectory(Path.GetDirectoryName(vm.DiskFile));
+                        var disk = vm.DiskFile; int gb = vm.DiskGb;
+                        await Task.Run(() =>
+                        {
+                            var psi = new ProcessStartInfo(img) { UseShellExecute = false, CreateNoWindow = true };
+                            foreach (var x in new[] { "create", "-f", "qcow2", disk, gb + "G" }) psi.ArgumentList.Add(x);
+                            using (var pr = Process.Start(psi)) pr.WaitForExit(30000);
+                        });
+                    }
+                }
+            }
+            catch { }
+
+            var plan = QemuLaunch.Build(vm, qemu, forceTcg, File.Exists);
+            if (plan.Error != null) { _vmNotes[vm.Id] = plan.Error; Render(); return; }
+            try
+            {
+                foreach (var c in plan.CopyFiles) { Directory.CreateDirectory(Path.GetDirectoryName(c.Value)); File.Copy(c.Key, c.Value, false); }
+                var psi = new ProcessStartInfo(plan.Exe) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true };
+                foreach (var a in plan.Args) psi.ArgumentList.Add(a);
+                var p = new Process { StartInfo = psi, EnableRaisingEvents = true };
+                var started = DateTime.UtcNow;
+                p.Start();
+                var errTask = p.StandardError.ReadToEndAsync();
+                _running[vm.Id] = p;
+                var notes = new List<string>(plan.Warnings);
+                if (forceTcg && vm.Accel == "auto") notes.Add("WHPX недоступний (увімкни компонент Windows «Платформа гіпервізора Windows») — ВМ запущено без прискорення, буде повільно.");
+                if (notes.Count > 0) _vmNotes[vm.Id] = string.Join("\n", notes);
+                p.Exited += async (s, e) =>
+                {
+                    string err = "";
+                    try { err = await errTask; } catch { }
+                    int code = 0; try { code = p.ExitCode; } catch { }
+                    DispatcherQueue.TryEnqueue(async () =>
+                    {
+                        _running.Remove(vm.Id);
+                        if (code != 0)
+                        {
+                            bool fast = (DateTime.UtcNow - started).TotalSeconds < 20;
+                            if (fast && !forceTcg && vm.Accel == "auto" && QemuLaunch.LooksLikeAccelFailure(err)) { await LaunchVmAsync(vm, true); return; }
+                            var t = (err ?? "").Trim(); if (t.Length > 500) t = t.Substring(0, 500) + "…";
+                            _vmNotes[vm.Id] = "QEMU завершився з кодом " + code + (t.Length > 0 ? ": " + t : "");
+                        }
+                        else _vmNotes.Remove(vm.Id);
+                        if (_step == Step.Main) Render();
+                    });
+                };
+            }
+            catch (Exception ex) { _running.Remove(vm.Id); _vmNotes[vm.Id] = "Не вдалося запустити: " + ex.Message; }
+            if (_step == Step.Main) Render();
         }
 
         // ---------- логіка ----------

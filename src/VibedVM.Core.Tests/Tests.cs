@@ -124,3 +124,61 @@ public class VmTests
         Assert.Equal("VM", VmStore.SafeFolderName("  "));
     }
 }
+
+public class LaunchTests
+{
+    static bool Exists(string p) { return true; }
+
+    [Fact]
+    public void BuildsBasicPlan()
+    {
+        var vm = new VmConfig { Name = "T", RamMb = 4096, Cpus = 2, Preset = "linux", IsoPath = @"C:\x\a.iso", DiskFile = @"C:\v\d.qcow2", Dir = @"C:\v" };
+        var p = QemuLaunch.Build(vm, @"C:\q\qemu-system-x86_64.exe", false, Exists);
+        Assert.Null(p.Error);
+        Assert.Contains("-cdrom", p.Args); Assert.Contains("order=dc,menu=on", p.Args);
+        Assert.Contains("q35", p.Args); Assert.Contains("whpx,kernel-irqchip=off", p.Args);
+        Assert.Contains("4096", p.Args);
+    }
+
+    [Fact]
+    public void TcgWhenForced_AndOldMachineForXp()
+    {
+        var vm = new VmConfig { Name = "T", Preset = "winxp", IsoPath = @"C:\x\a.iso", Dir = @"C:\v" };
+        var p = QemuLaunch.Build(vm, @"C:\q\qemu-system-x86_64.exe", true, Exists);
+        Assert.Contains("tcg,thread=multi", p.Args); Assert.Contains("pc", p.Args); Assert.Contains("user,model=rtl8139", p.Args);
+    }
+
+    [Fact]
+    public void DetachedIsoBootsFromDisk()
+    {
+        var vm = new VmConfig { Name = "T", IsoPath = @"C:\x\a.iso", DiskFile = @"C:\v\d.qcow2", IsoAttached = false };
+        var p = QemuLaunch.Build(vm, @"C:\q\qemu-system-x86_64.exe", false, Exists);
+        Assert.DoesNotContain("-cdrom", p.Args); Assert.Contains("order=c,menu=on", p.Args);
+    }
+
+    [Fact]
+    public void DiskImageUsedAsMainDrive()
+    {
+        var vm = new VmConfig { Name = "T", IsoPath = @"C:\x\os.vmdk" };
+        var p = QemuLaunch.Build(vm, @"C:\q\qemu-system-x86_64.exe", false, Exists);
+        Assert.Contains(p.Args, x => x.StartsWith("file=C:\\x\\os.vmdk,format=vmdk"));
+    }
+
+    [Fact]
+    public void UefiNeedsFirmware_AndTpmWarns()
+    {
+        var vm = new VmConfig { Name = "T", Uefi = true, Tpm = true, Dir = @"C:\v" };
+        var p = QemuLaunch.Build(vm, @"C:\q\qemu-system-x86_64.exe", false, s => !s.Contains("edk2"));
+        Assert.NotNull(p.Error);
+        var ok = QemuLaunch.Build(vm, @"C:\q\qemu-system-x86_64.exe", false, s => !s.EndsWith("OVMF_VARS.fd"));
+        Assert.Null(ok.Error); Assert.Single(ok.CopyFiles); Assert.NotEmpty(ok.Warnings);
+    }
+
+    [Fact]
+    public void MissingQemuIsError()
+    {
+        Assert.NotNull(QemuLaunch.Build(new VmConfig(), null, false, Exists).Error);
+        Assert.True(QemuLaunch.LooksLikeAccelFailure("failed to initialize whpx"));
+        Assert.False(QemuLaunch.LooksLikeAccelFailure("file not found"));
+    }
+}

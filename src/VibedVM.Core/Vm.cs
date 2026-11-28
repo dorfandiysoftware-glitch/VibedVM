@@ -118,6 +118,7 @@ namespace VibedVM.Core
         public int Height { get; set; }
         public bool Uefi { get; set; }
         public bool Tpm { get; set; }
+        public bool IsoAttached { get; set; } = true;  // завантажуватись з образу (вимкни після встановлення)
     }
 
     public static class VmStore

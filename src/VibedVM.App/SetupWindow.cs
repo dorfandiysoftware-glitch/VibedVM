@@ -193,7 +193,7 @@ namespace VibedVM.App
             UIElement header = null;
             if (_step == Step.NewVm || _step == Step.EditVm || _step == Step.Settings)
             {
-                var back = Btn("←  До списку ВМ", () => { if (_step == Step.Settings) _s.Save(_settingsPath); Go(Step.Main); }, false);
+                var back = Btn("‹  До списку ВМ", () => { if (_step == Step.Settings) _s.Save(_settingsPath); Go(Step.Main); }, false);
                 back.HorizontalAlignment = HorizontalAlignment.Left;
                 header = back;
             }
@@ -268,7 +268,7 @@ namespace VibedVM.App
 
         UIElement DesignButton()
         {
-            var b = Btn("Дизайн ▾", () => { }, false);
+            var b = Btn("Дизайн", () => { }, false);
             var fly = new MenuFlyout();
             foreach (var t in Themes)
             {
@@ -317,7 +317,7 @@ namespace VibedVM.App
                     sp.Children.Add(_qLabel);
                     break;
                 case QState.Found:
-                    sp.Children.Add(T("Знайдено ✓", 18, true));
+                    sp.Children.Add(T("Знайдено", 18, true));
                     sp.Children.Add(T((_qVersion ?? "QEMU") + "\n" + _qPath, 14, false, true));
                     sp.Children.Add(T("Переходимо далі…", 14, false, true));
                     break;
@@ -356,7 +356,7 @@ namespace VibedVM.App
             if (_s.Theme == "md3")
             {
                 var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
-                row.Children.Add(Btn("🎨 Кольори зі шпалер", () => _ = PickWallpaperAsync(), false));
+                row.Children.Add(Btn("Кольори зі шпалер", () => _ = PickWallpaperAsync(), false));
                 row.Children.Add(new TextBlock { Text = _qMsgWall, VerticalAlignment = VerticalAlignment.Center, Foreground = B(_p.TextDim), FontSize = 13, TextWrapping = TextWrapping.Wrap, MaxWidth = 460 * K });
                 sp.Children.Add(row);
             }
@@ -406,7 +406,7 @@ namespace VibedVM.App
             }
             else
             {
-                g.Children.Add(new TextBlock { Text = "＋", FontSize = 30, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Foreground = B(_p.TextDim) });
+                g.Children.Add(new TextBlock { Text = "+", FontSize = 30, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Foreground = B(_p.TextDim) });
             }
             return new Viewbox { Width = 190 * K, Height = 96 * K, Stretch = Stretch.Uniform, Child = g, HorizontalAlignment = HorizontalAlignment.Left };
         }
@@ -425,7 +425,7 @@ namespace VibedVM.App
         UIElement DonePage()
         {
             var sp = new StackPanel { Spacing = 12, MaxWidth = 720 * K, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
-            sp.Children.Add(T("Готово 🎉", 40, true));
+            sp.Children.Add(T("Готово", 40, true));
             sp.Children.Add(T("QEMU: " + (_qPath ?? _s.QemuPath ?? "не встановлено (можна пізніше)"), 15, false, true));
             sp.Children.Add(T("Тема: " + ThemeName(_s.Theme), 15, false, true));
             sp.Children.Add(T("Розкладка: " + _s.Layout, 15, false, true));
