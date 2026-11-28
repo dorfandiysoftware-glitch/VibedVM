@@ -106,7 +106,7 @@ namespace VibedVM.App
             }
         }
 
-        void DetLog(string msg) { AddLog(_detLog, msg); AddLog(_vmLog, "[детектор] " + msg); }
+        void DetLog(string msg) { AddLog(_detLog, msg); }
 
         UIElement LogPanel()
         {
@@ -571,6 +571,10 @@ namespace VibedVM.App
                         kpath = parts[0]; rpath = parts[1].Length > 0 ? parts[1] : null; kkind = parts[2]; cmd = parts[3];
                         DetLog("boot.img (" + parts[4] + "): ядро " + kkind + (rpath != null ? ", є ramdisk" : ", ramdisk немає") + "; cmdline: " + (cmd.Length > 0 ? cmd : "(порожній)"));
                         if (kkind == "other") DetLog("Ядро не схоже на ARM64 Image/gzip — QEMU, імовірно, його не прийме.");
+                        if (kkind.StartsWith("zimage") || kkind.StartsWith("mtk"))
+                        {
+                            err2 = "Це ядро " + (kkind.StartsWith("mtk") ? "MediaTek (з 512-байтною обгорткою MTK) " : "") + (kkind.EndsWith("arm64") ? "ARM64" : "32-бітне ARM (zImage)") + " для конкретного телефона/SoC. Воно очікує його залізо (контролери, дерево пристроїв), яких у QEMU немає, тож не стартує. Запускати його не буду, щоб не марнувати час.";
+                        }
                     }
                 }
                 catch (Exception ex) { err2 = "Не вдалося розпакувати boot.img: " + ex.Message; }

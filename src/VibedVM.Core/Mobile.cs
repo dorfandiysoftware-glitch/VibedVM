@@ -72,6 +72,20 @@ namespace VibedVM.Core
             return r;
         }
 
+        /// <summary>Тип ядра за першими 64+ байтами: arm64 | gzip | zimage | mtk-zimage | mtk-arm64 | mtk-other | other.</summary>
+        public static string KernelKind(byte[] b)
+        {
+            Func<byte[], int, string> inner = (x, o) =>
+            {
+                if (x.Length >= o + 60 && x[o + 56] == 'A' && x[o + 57] == 'R' && x[o + 58] == 'M' && x[o + 59] == 0x64) return "arm64";
+                if (x.Length >= o + 2 && x[o] == 0x1F && x[o + 1] == 0x8B) return "gzip";
+                if (x.Length >= o + 40 && x[o + 36] == 0x18 && x[o + 37] == 0x28 && x[o + 38] == 0x6F && x[o + 39] == 0x01) return "zimage";
+                return "other";
+            };
+            if (b.Length >= 4 && b[0] == 0x88 && b[1] == 0x16 && b[2] == 0x88 && b[3] == 0x58) return "mtk-" + (b.Length >= 512 + 64 ? inner(b, 512) : "other");
+            return inner(b, 0);
+        }
+
         static void Copy(Stream s, long off, long len, string dest)
         {
             s.Position = off;
@@ -90,11 +104,9 @@ namespace VibedVM.Core
             Copy(s, KernelOffset, KernelSize, kernelPath);
             ramdiskPath = null;
             if (RamdiskSize > 0) { ramdiskPath = Path.Combine(outDir, "ramdisk"); Copy(s, RamdiskOffset, RamdiskSize, ramdiskPath); }
-            var b = new byte[64];
-            using (var f = File.OpenRead(kernelPath)) f.Read(b, 0, 64);
-            if (b[56] == 'A' && b[57] == 'R' && b[58] == 'M' && b[59] == 0x64) return "arm64";
-            if (b[0] == 0x1F && b[1] == 0x8B) return "gzip";
-            return "other";
+            var b = new byte[640];
+            using (var f = File.OpenRead(kernelPath)) f.Read(b, 0, b.Length);
+            return KernelKind(b);
         }
     }
 }

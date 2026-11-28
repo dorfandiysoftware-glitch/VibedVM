@@ -331,3 +331,20 @@ public class MobileTests
         Assert.NotNull(QemuLaunch.BuildAarch64(vm, @"C:\q\q.exe", "k", null, "", s => false).Error);
     }
 }
+
+
+public class KernelKindTests
+{
+    [Fact]
+    public void DetectsKernelKinds()
+    {
+        var z = new byte[640]; z[36] = 0x18; z[37] = 0x28; z[38] = 0x6F; z[39] = 0x01;
+        Assert.Equal("zimage", AndroidBootImage.KernelKind(z));
+        var m = new byte[640]; m[0] = 0x88; m[1] = 0x16; m[2] = 0x88; m[3] = 0x58;
+        m[512 + 36] = 0x18; m[512 + 37] = 0x28; m[512 + 38] = 0x6F; m[512 + 39] = 0x01;
+        Assert.Equal("mtk-zimage", AndroidBootImage.KernelKind(m));
+        var g = new byte[640]; g[0] = 0x1F; g[1] = 0x8B;
+        Assert.Equal("gzip", AndroidBootImage.KernelKind(g));
+        Assert.Equal("other", AndroidBootImage.KernelKind(new byte[640]));
+    }
+}
