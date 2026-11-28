@@ -24,15 +24,17 @@ namespace VibedVM.App
         }
 
         /// <summary>Чи доступна Windows Hypervisor Platform (потрібна для прискорення WHPX).</summary>
-        public static bool WhpAvailable()
+        public static bool WhpAvailable(out string info)
         {
             try
             {
                 var b = new byte[8]; uint w;
                 int hr = WHvGetCapability(0, b, 8, out w); // HypervisorPresent
-                return hr >= 0 && BitConverter.ToInt32(b, 0) != 0;
+                int present = BitConverter.ToInt32(b, 0);
+                info = "WHvGetCapability: hr=0x" + hr.ToString("X8") + ", HypervisorPresent=" + present;
+                return hr >= 0 && present != 0;
             }
-            catch { return false; }
+            catch (Exception ex) { info = "WinHvPlatform недоступна: " + ex.GetType().Name; return false; }
         }
 
         static string Short(string path)

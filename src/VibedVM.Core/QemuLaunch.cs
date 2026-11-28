@@ -12,6 +12,7 @@ namespace VibedVM.Core
         public List<string> Warnings = new List<string>();
         public List<KeyValuePair<string, string>> CopyFiles = new List<KeyValuePair<string, string>>();
         public string Error;
+        public bool CaptureStdout;
     }
 
     public static class QemuLaunch
@@ -28,6 +29,9 @@ namespace VibedVM.Core
                 default: return "raw";
             }
         }
+
+        /// <summary>Кома в значенні опції QEMU подвоюється.</summary>
+        public static string Esc(string v) { return v == null ? v : v.Replace(",", ",,"); }
 
         static bool OldMachine(string preset)
         {
@@ -65,15 +69,15 @@ namespace VibedVM.Core
             int idx = 0;
             if (haveImage && !isoMain)
             {
-                a.Add("-drive"); a.Add("file=" + vm.IsoPath + ",format=" + ImageFormat(vm.IsoPath) + ",if=ide,index=" + idx++);
+                a.Add("-drive"); a.Add("file=" + Esc(vm.IsoPath) + ",format=" + ImageFormat(vm.IsoPath) + ",if=ide,index=" + idx++);
             }
             if (!string.IsNullOrEmpty(vm.DiskFile))
             {
                 if (!fileExists(vm.DiskFile)) plan.Warnings.Add("Диск ВМ ще не створено: " + vm.DiskFile);
-                else { a.Add("-drive"); a.Add("file=" + vm.DiskFile + ",format=qcow2,if=ide,index=" + idx++); }
+                else { a.Add("-drive"); a.Add("file=" + Esc(vm.DiskFile) + ",format=qcow2,if=ide,index=" + idx++); }
             }
             bool bootIso = isoMain && vm.IsoAttached;
-            if (bootIso) { a.Add("-cdrom"); a.Add(vm.IsoPath); }
+            if (bootIso) { a.Add("-cdrom"); a.Add(Esc(vm.IsoPath)); }
             a.Add("-boot"); a.Add(bootIso ? "order=dc,menu=on" : "order=c,menu=on");
 
             // прошивка
@@ -84,8 +88,8 @@ namespace VibedVM.Core
                 if (!fileExists(code) || !fileExists(vars)) { plan.Error = "Не знайдено прошивку UEFI (edk2) у папці QEMU\\share. Вимкни UEFI або онови QEMU."; return plan; }
                 string myVars = Path.Combine(vm.Dir ?? qdir, "OVMF_VARS.fd");
                 if (!fileExists(myVars)) plan.CopyFiles.Add(new KeyValuePair<string, string>(vars, myVars));
-                a.Add("-drive"); a.Add("if=pflash,format=raw,unit=0,readonly=on,file=" + code);
-                a.Add("-drive"); a.Add("if=pflash,format=raw,unit=1,file=" + myVars);
+                a.Add("-drive"); a.Add("if=pflash,format=raw,unit=0,readonly=on,file=" + Esc(code));
+                a.Add("-drive"); a.Add("if=pflash,format=raw,unit=1,file=" + Esc(myVars));
             }
             if (vm.Tpm) plan.Warnings.Add("TPM 2.0 потребує swtpm, який поки не підключено — ВМ запущено без TPM. Для Windows 11 у інсталяторі використай обхід перевірки.");
 
@@ -99,6 +103,34 @@ namespace VibedVM.Core
             a.Add("-nic"); a.Add("user,model=" + (old ? "rtl8139" : "e1000"));
             if (!old) { a.Add("-device"); a.Add("qemu-xhci"); } else { a.Add("-usb"); }
             a.Add("-device"); a.Add("usb-tablet");
+            return plan;
+        }
+
+        /// <summary>Експериментальний профіль: ARM64-ядро (з Android boot.img) на qemu-system-aarch64, machine virt, лише TCG. Вивід послідовного порту іде в stdout.</summary>
+        public static LaunchPlan BuildAarch64(VmConfig vm, string qemuExe, string kernel, string initrd, string cmdline, Func<string, bool> fileExists)
+        {
+            var plan = new LaunchPlan { CaptureStdout = true };
+            string exe = string.IsNullOrEmpty(qemuExe) ? null : Path.Combine(Path.GetDirectoryName(qemuExe), "qemu-system-aarch64.exe");
+            plan.Exe = exe;
+            if (exe == null || !fileExists(exe)) { plan.Error = "Не знайдено qemu-system-aarch64.exe поруч із QEMU."; return plan; }
+            var a = plan.Args;
+            a.Add("-name"); a.Add(Translit.ToAscii(vm.Name ?? "VM"));
+            a.Add("-m"); a.Add(vm.RamMb.ToString());
+            a.Add("-smp"); a.Add(Math.Max(1, vm.Cpus).ToString());
+            a.Add("-machine"); a.Add("virt");
+            a.Add("-cpu"); a.Add("cortex-a72");
+            a.Add("-accel"); a.Add("tcg,thread=multi");
+            a.Add("-kernel"); a.Add(kernel);
+            if (!string.IsNullOrEmpty(initrd)) { a.Add("-initrd"); a.Add(initrd); }
+            a.Add("-append"); a.Add(((cmdline ?? "") + " console=ttyAMA0 earlycon=pl011,0x9000000").Trim());
+            a.Add("-device"); a.Add("virtio-gpu-pci");
+            a.Add("-device"); a.Add("qemu-xhci");
+            a.Add("-device"); a.Add("usb-kbd");
+            a.Add("-device"); a.Add("usb-tablet");
+            a.Add("-nic"); a.Add("user,model=virtio-net-pci");
+            a.Add("-serial"); a.Add("stdio");
+            a.Add("-monitor"); a.Add("none");
+            plan.Warnings.Add("ARM-гість на x86-комп'ютері працює лише через TCG (повільно). Boot.img від конкретного телефона зазвичай не стартує на віртуальній платі — вивід ядра дивись у логах.");
             return plan;
         }
 

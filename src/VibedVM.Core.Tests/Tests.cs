@@ -265,3 +265,69 @@ public class TranslitTests
         Assert.True(Presets.Detect("boot.img", null, out bool m).Id == "android" && m);
     }
 }
+
+
+public class MobileTests
+{
+    static byte[] BootImg()
+    {
+        var d = new byte[4096 + 8192 + 4096];
+        System.Text.Encoding.ASCII.GetBytes("ANDROID!").CopyTo(d, 0);
+        BitConverter.GetBytes((uint)5000).CopyTo(d, 8);   // kernel_size
+        BitConverter.GetBytes((uint)100).CopyTo(d, 16);   // ramdisk_size
+        BitConverter.GetBytes((uint)4096).CopyTo(d, 36);  // page_size
+        BitConverter.GetBytes((uint)0).CopyTo(d, 40);     // header_version
+        System.Text.Encoding.ASCII.GetBytes("console=ttyS0 androidboot.hardware=x").CopyTo(d, 64);
+        for (int i = 0; i < 5000; i++) d[4096 + i] = (byte)(i % 251);
+        d[4096 + 56] = (byte)'A'; d[4096 + 57] = (byte)'R'; d[4096 + 58] = (byte)'M'; d[4096 + 59] = 0x64;
+        for (int i = 0; i < 100; i++) d[4096 + 8192 + i] = 7;
+        return d;
+    }
+
+    [Fact]
+    public void ParsesAndExtractsBootImg()
+    {
+        var data = BootImg();
+        var img = AndroidBootImage.Parse(new MemoryStream(data));
+        Assert.NotNull(img);
+        Assert.Equal(5000u, img.KernelSize); Assert.Equal(100u, img.RamdiskSize);
+        Assert.Equal(4096 + 8192, img.RamdiskOffset);
+        Assert.Contains("androidboot.hardware=x", img.Cmdline);
+        var dir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        string k, r;
+        var kind = img.Extract(new MemoryStream(data), dir, out k, out r);
+        Assert.Equal("arm64", kind);
+        Assert.Equal(5000, new FileInfo(k).Length); Assert.Equal(100, new FileInfo(r).Length);
+        Assert.Equal(7, File.ReadAllBytes(r)[0]);
+        Directory.Delete(dir, true);
+        Assert.Null(AndroidBootImage.Parse(new MemoryStream(new byte[3000])));
+    }
+
+    [Fact]
+    public void ClassifiesImages()
+    {
+        var d = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")); Directory.CreateDirectory(d);
+        var boot = Path.Combine(d, "boot.img"); File.WriteAllBytes(boot, BootImg());
+        var ipsw = Path.Combine(d, "x.ipsw"); File.WriteAllBytes(ipsw, new byte[] { (byte)'P', (byte)'K', 3, 4, 0, 0, 0, 0 });
+        var sparse = Path.Combine(d, "system.img"); File.WriteAllBytes(sparse, new byte[] { 0x3A, 0xFF, 0x26, 0xED, 0, 0, 0, 0 });
+        Assert.Equal(ImageKind.AndroidBoot, MobileImages.Classify(boot));
+        Assert.Equal(ImageKind.Ipsw, MobileImages.Classify(ipsw));
+        Assert.Equal(ImageKind.AndroidSparse, MobileImages.Classify(sparse));
+        Assert.Equal(ImageKind.Iso, MobileImages.Classify("a.iso"));
+        Directory.Delete(d, true);
+        bool m; Assert.Equal("ios", Presets.Detect("iPhone1,1_1.0_1A543a_Restore.ipsw", null, out m).Id);
+    }
+
+    [Fact]
+    public void CommasAreEscapedAndArmPlan()
+    {
+        var vm = new VmConfig { Name = "T", IsoPath = @"C:\x\a,b.vmdk" };
+        var p = QemuLaunch.Build(vm, @"C:\q\qemu-system-x86_64.exe", false, s => true);
+        Assert.Contains(p.Args, x => x.StartsWith(@"file=C:\x\a,,b.vmdk,format=vmdk"));
+        var a = QemuLaunch.BuildAarch64(vm, @"C:\q\qemu-system-x86_64.exe", @"C:\k\kernel", @"C:\k\ramdisk", "x=1", s => true);
+        Assert.Null(a.Error); Assert.True(a.CaptureStdout);
+        Assert.EndsWith("qemu-system-aarch64.exe", a.Exe);
+        Assert.Contains("virt", a.Args); Assert.Contains("stdio", a.Args);
+        Assert.NotNull(QemuLaunch.BuildAarch64(vm, @"C:\q\q.exe", "k", null, "", s => false).Error);
+    }
+}

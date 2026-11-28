@@ -503,20 +503,25 @@ namespace VibedVM.App
                 modes = await Task.Run(() => IsoProbe.ReadBootModes(isoPath));
                 DetLog("Образ: " + (modes.Known ? "завантаження " + (modes.Bios ? "BIOS" : "") + (modes.Bios && modes.Efi ? " + " : "") + (modes.Efi ? "UEFI" : "") : "тип завантаження не визначено (немає El Torito)") + ".");
             }
-            // Android boot.img — це образ ядра (ARM), а не диск для x86
-            if (!string.IsNullOrEmpty(vm.IsoPath) && vm.IsoAttached && QemuLaunch.ImageFormat(vm.IsoPath) != "iso" && File.Exists(vm.IsoPath)
-                && await Task.Run(() => IsoProbe.IsAndroidBoot(vm.IsoPath)))
+            // мобільні образи
+            ImageKind kind = ImageKind.Unknown;
+            if (!string.IsNullOrEmpty(vm.IsoPath) && vm.IsoAttached && File.Exists(vm.IsoPath)) kind = await Task.Run(() => MobileImages.Classify(vm.IsoPath));
+            if (kind == ImageKind.Ipsw || kind == ImageKind.AndroidSparse)
             {
-                _vmNotes[vm.Id] = "Не вдалося запустити — деталі в логах.";
-                DetLog("Образ «" + Path.GetFileName(vm.IsoPath) + "» — це Android boot.img (ядро ARM). Як диск для x86 він не завантажується; підтримка буде в профілях мобільних ОС.");
+                _vmNotes[vm.Id] = "Цей образ запустити не можна — деталі в логах.";
+                if (kind == ImageKind.Ipsw)
+                    DetLog("«" + Path.GetFileName(vm.IsoPath) + "» — прошивка Apple (.ipsw) для ARM-пристрою. QEMU не має апаратної моделі iPhone/iPad, тож завантажити її не можна: це не диск і не ISO. Прошивку можна лише зберегти; запуск потребує спеціального емулятора (я не знаю готового, перевіреного).");
+                else
+                    DetLog("«" + Path.GetFileName(vm.IsoPath) + "» — sparse-образ розділу Android (system/vendor), а не завантажувальний диск. Окремо він не запуститься.");
                 Render(); return;
             }
+            bool arm = kind == ImageKind.AndroidBoot;
 
             // WHPX: перевіряємо реально, а не вгадуємо за помилкою
-            if (!forceTcg && (vm.Accel ?? "auto") == "auto")
+            if (!arm && !forceTcg && (vm.Accel ?? "auto") == "auto")
             {
-                bool whp = PathUtil.WhpAvailable();
-                DetLog("WHPX (Windows Hypervisor Platform): " + (whp ? "доступний." : "недоступний."));
+                string whpInfo; bool whp = PathUtil.WhpAvailable(out whpInfo);
+                DetLog("WHPX (Windows Hypervisor Platform): " + (whp ? "доступний" : "недоступний") + " [" + whpInfo + "].");
                 if (!whp)
                 {
                     if (smart) { forceTcg = true; DetLog("Запуск без прискорення (TCG) — буде повільніше."); }
@@ -541,13 +546,45 @@ namespace VibedVM.App
                 DetLog("QEMU не відкриває шлях із кирилицею, а замінити його не вдалося: " + string.Join("; ", bad) + ". Перемісти файл у папку з латинською назвою.");
                 Render(); return;
             }
-            var plan = QemuLaunch.Build(mapped, qemu, forceTcg, File.Exists, smart, modes, dropScreen);
+            LaunchPlan plan;
+            if (arm)
+            {
+                string kpath = null, rpath = null, kkind = null, cmd = null;
+                string err2 = null;
+                try
+                {
+                    var src = mapped.IsoPath; var outDir = Path.Combine(mapped.Dir, "android_boot");
+                    var res = await Task.Run(() =>
+                    {
+                        using (var fs = new FileStream(src, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                        {
+                            var img = AndroidBootImage.Parse(fs);
+                            if (img == null) return (string)null;
+                            string kp, rp; var kk = img.Extract(fs, outDir, out kp, out rp);
+                            return kp + "|" + (rp ?? "") + "|" + kk + "|" + img.Cmdline + "|v" + img.HeaderVersion;
+                        }
+                    });
+                    if (res == null) err2 = "Не вдалося розібрати заголовок boot.img (непідтримувана версія або пошкоджений файл).";
+                    else
+                    {
+                        var parts = res.Split('|');
+                        kpath = parts[0]; rpath = parts[1].Length > 0 ? parts[1] : null; kkind = parts[2]; cmd = parts[3];
+                        DetLog("boot.img (" + parts[4] + "): ядро " + kkind + (rpath != null ? ", є ramdisk" : ", ramdisk немає") + "; cmdline: " + (cmd.Length > 0 ? cmd : "(порожній)"));
+                        if (kkind == "other") DetLog("Ядро не схоже на ARM64 Image/gzip — QEMU, імовірно, його не прийме.");
+                    }
+                }
+                catch (Exception ex) { err2 = "Не вдалося розпакувати boot.img: " + ex.Message; }
+                if (err2 != null) { _vmNotes[vm.Id] = "Не вдалося запустити — деталі в логах."; DetLog(err2); Render(); return; }
+                plan = QemuLaunch.BuildAarch64(mapped, qemu, kpath, rpath, cmd, File.Exists);
+                if (plan.Error == null) DetLog("Профіль «Android ARM64 (експериментальний)»: qemu-system-aarch64, machine virt, TCG.");
+            }
+            else plan = QemuLaunch.Build(mapped, qemu, forceTcg, File.Exists, smart, modes, dropScreen);
             foreach (var w in plan.Warnings) DetLog(w);
             if (plan.Error != null) { _vmNotes[vm.Id] = "Не вдалося запустити — деталі в логах."; DetLog("Помилка: " + plan.Error); Render(); return; }
             try
             {
                 foreach (var c in plan.CopyFiles) { Directory.CreateDirectory(Path.GetDirectoryName(c.Value)); File.Copy(c.Key, c.Value, false); }
-                var psi = new ProcessStartInfo(plan.Exe) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true };
+                var psi = new ProcessStartInfo(plan.Exe) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardError = true, RedirectStandardOutput = plan.CaptureStdout };
                 foreach (var a in plan.Args) psi.ArgumentList.Add(a);
                 var p = new Process { StartInfo = psi, EnableRaisingEvents = true };
                 var started = DateTime.UtcNow;
@@ -558,9 +595,18 @@ namespace VibedVM.App
                     lock (errSb) errSb.AppendLine(e0.Data);
                     DispatcherQueue.TryEnqueue(() => AddLog(_vmLog, "[" + vm.Name + "] " + e0.Data));
                 };
+                var outTail = new List<string>();
+                if (plan.CaptureStdout)
+                    p.OutputDataReceived += (s0, e0) =>
+                    {
+                        if (e0.Data == null) return;
+                        lock (outTail) { outTail.Add(e0.Data); if (outTail.Count > 25) outTail.RemoveAt(0); }
+                        DispatcherQueue.TryEnqueue(() => AddLog(_vmLog, "[" + vm.Name + "] " + e0.Data));
+                    };
                 AddLog(_vmLog, "[" + vm.Name + "] " + plan.Exe + " " + string.Join(" ", plan.Args));
                 p.Start();
                 p.BeginErrorReadLine();
+                if (plan.CaptureStdout) p.BeginOutputReadLine();
                 _running[vm.Id] = p;
                 _ = ThemeVmWindowAsync(p);
                 var notes = new List<string>();
@@ -586,6 +632,8 @@ namespace VibedVM.App
                             DetLog("QEMU завершився з кодом " + code + (t.Length > 0 ? ": " + t : "") + (!smart && QemuLaunch.LooksLikeAccelFailure(err) ? " Увімкни розумний режим — він може обійти це сам." : ""));
                         }
                         else { _vmNotes.Remove(vm.Id); DetLog("«" + vm.Name + "» завершила роботу."); }
+                        string tail; lock (outTail) tail = string.Join("\n", outTail);
+                        if (plan.CaptureStdout && tail.Length > 0) DetLog("Останній вивід ядра:\n" + tail);
                         if (_step == Step.Main) Render();
                     });
                 };
@@ -646,8 +694,10 @@ namespace VibedVM.App
                 {
                     bool m; _preset = Presets.Detect(Path.GetFileName(f.Path), _isoLabel, out m); _presetMatched = m; _userPickedPreset = false;
                     if (!m && await Task.Run(() => IsoProbe.IsAndroidBoot(f.Path))) { _preset = Presets.Android; _presetMatched = true; _isoLabel = "Android boot.img"; }
-                    if (_preset.Id == "android" && QemuLaunch.ImageFormat(f.Path) != "iso" && await Task.Run(() => IsoProbe.IsAndroidBoot(f.Path)))
-                        _wzError = "Це образ ядра Android (ARM) — на x86 QEMU він поки не завантажиться. Підтримка буде в профілях мобільних ОС.";
+                    var mk = await Task.Run(() => MobileImages.Classify(f.Path));
+                    if (mk == ImageKind.AndroidBoot) { _preset = Presets.Android; _presetMatched = true; _isoLabel = "Android boot.img"; _wzError = "Це boot.img Android (ARM). VibedVM спробує експериментальний профіль ARM64, але boot.img від конкретного телефона зазвичай не стартує на віртуальній платі."; }
+                    else if (mk == ImageKind.Ipsw) { _preset = Presets.Ios; _presetMatched = true; _wzError = "Це прошивка Apple (.ipsw). У QEMU її запустити не можна — ВМ можна створити, але вона не стартує."; }
+                    else if (mk == ImageKind.AndroidSparse) _wzError = "Це sparse-образ розділу Android, окремо він не завантажується.";
                     ApplyPreset();
                 }
             }

@@ -33,13 +33,14 @@ namespace VibedVM.Core
         public static readonly OsPreset ReactOs = new OsPreset { Id = "reactos", Name = "ReactOS", RamMb = 1024, DiskGb = 10, Cpus = 1 };
         public static readonly OsPreset Dos = new OsPreset { Id = "dos", Name = "DOS / KolibriOS", RamMb = 128, DiskGb = 1, Cpus = 1 };
         public static readonly OsPreset TempleOs = new OsPreset { Id = "templeos", Name = "TempleOS", RamMb = 512, DiskGb = 2, Cpus = 1 };
+        public static readonly OsPreset Ios = new OsPreset { Id = "ios", Name = "iOS / iPadOS (ARM)", RamMb = 1024, DiskGb = 8, Cpus = 1, Note = "Прошивки Apple для ARM — запуск у QEMU поки неможливий." };
         public static readonly OsPreset Android = new OsPreset { Id = "android", Name = "Android-x86 / Bliss", RamMb = 4096, DiskGb = 16, Cpus = 2 };
         public static readonly OsPreset MacOs = new OsPreset { Id = "macos", Name = "macOS (експериментально)", RamMb = 4096, DiskGb = 80, Cpus = 2, Uefi = true };
         public static readonly OsPreset Generic = new OsPreset { Id = "generic", Name = "Загальний", RamMb = 2048, DiskGb = 20, Cpus = 2 };
 
         public static readonly OsPreset[] All =
         {
-            Win11, Win10, Win8, Win7, WinXp, Linux, Bsd, Illumos, Haiku, ReactOs, Dos, TempleOs, Android, MacOs, Generic
+            Win11, Win10, Win8, Win7, WinXp, Linux, Bsd, Illumos, Haiku, ReactOs, Dos, TempleOs, Android, Ios, MacOs, Generic
         };
 
         static readonly string[] LinuxWords =
@@ -69,6 +70,7 @@ namespace VibedVM.Core
             if (has(new[] { "reactos" })) return ReactOs;
             if (has(new[] { "templeos" })) return TempleOs;
             if (has(new[] { "freedos", "msdos", "kolibri" })) return Dos;
+            if (has(new[] { ".ipsw", "iphone", "ipados", "ipod" })) return Ios;
             if (has(new[] { "android", "bliss", "aluminium", "boot.img", "vendor_boot", "recovery.img", "super.img" })) return Android;
             if (has(new[] { "macos", "osx", "hackintosh" })) return MacOs;
             if (has(LinuxWords)) return Linux;
