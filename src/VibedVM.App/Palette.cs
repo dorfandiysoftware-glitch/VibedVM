@@ -9,7 +9,7 @@ namespace VibedVM.App
     {
         public Color Bg, Card, CardAlt, Text, TextDim, Accent, OnAccent, AccentContainer, OnAccentContainer, Outline;
         public double CardRadius = 24, ButtonRadius = 22;
-        public bool Mica;
+        public bool Mica, Dark;
         public string Font = "Segoe UI Variable";
 
         static Color C(Rgb r) { return Color.FromArgb(255, r.R, r.G, r.B); }
@@ -29,7 +29,7 @@ namespace VibedVM.App
                 Text = C(s.OnSurface), TextDim = C(s.OnSurfaceVariant), Outline = C(s.Outline),
                 Accent = C(s.Primary), OnAccent = C(s.OnPrimary),
                 AccentContainer = C(s.PrimaryContainer), OnAccentContainer = C(s.OnPrimaryContainer),
-                CardRadius = 28, ButtonRadius = 24, Font = "Segoe UI Variable Display"
+                CardRadius = 28, ButtonRadius = 24, Font = "Segoe UI Variable Display", Dark = dark
             };
         }
 
@@ -37,7 +37,7 @@ namespace VibedVM.App
         {
             return dark
                 ? new Palette { Bg = C(0x202020), Card = C(0x2B2B2B), CardAlt = C(0x373737), Text = C(0xFFFFFF), TextDim = C(0xC5C5C5), Outline = C(0x5A5A5A),
-                    Accent = C(0x60CDFF), OnAccent = C(0x00263A), AccentContainer = C(0x0A3A55), OnAccentContainer = C(0xFFFFFF), CardRadius = 8, ButtonRadius = 4, Mica = true }
+                    Accent = C(0x60CDFF), OnAccent = C(0x00263A), AccentContainer = C(0x0A3A55), OnAccentContainer = C(0xFFFFFF), CardRadius = 8, ButtonRadius = 4, Mica = true, Dark = true }
                 : new Palette { Bg = C(0xF3F3F3), Card = C(0xFFFFFF), CardAlt = C(0xEDEDED), Text = C(0x1A1A1A), TextDim = C(0x5C5C5C), Outline = C(0xB0B0B0),
                     Accent = C(0x0067C0), OnAccent = C(0xFFFFFF), AccentContainer = C(0xCCE4F7), OnAccentContainer = C(0x001F3A), CardRadius = 8, ButtonRadius = 4, Mica = true };
         }

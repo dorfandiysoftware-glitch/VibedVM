@@ -36,7 +36,7 @@ namespace VibedVM.App
 
             var bar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
             bar.Children.Add(ToolButton("＋", "Створити ВМ", big, () => Go(Step.NewVm), true));
-            bar.Children.Add(ToolButton("⚙", "Налаштування", big, () => { _s.SetupDone = false; Go(Step.Welcome); }, false));
+            bar.Children.Add(ToolButton("⚙", "Налаштування", big, () => Go(Step.Settings), false));
             sp.Children.Add(bar);
 
             if (_vms.Count == 0)
@@ -57,9 +57,11 @@ namespace VibedVM.App
                     info.Children.Add(T(PresetName(v.Preset) + " · " + v.RamMb + " МБ · диск " + v.DiskGb + " ГБ · " + v.Cpus + " ядер", 13, false, true));
                     if (!string.IsNullOrEmpty(v.IsoPath)) info.Children.Add(T(v.IsoPath, 12, false, true));
                     c.Children.Add(info);
-                    var del = Btn("Прибрати зі списку", () => { _vms.Remove(v); VmStore.Save(_vmsPath, _vms); Render(); }, false);
-                    Grid.SetColumn(del, 1); c.Children.Add(del);
-                    wrap.Children.Add(Tile(c, false, true, () => { }, 760));
+                    var acts = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, VerticalAlignment = VerticalAlignment.Center };
+                    acts.Children.Add(Btn("⚙ Налаштування ВМ", () => { StartEdit(v); Go(Step.EditVm); }, true));
+                    acts.Children.Add(Btn("Прибрати", () => { _vms.Remove(v); VmStore.Save(_vmsPath, _vms); Render(); }, false));
+                    Grid.SetColumn(acts, 1); c.Children.Add(acts);
+                    wrap.Children.Add(Tile(c, false, true, () => { }, 900));
                 }
                 sp.Children.Add(wrap);
                 sp.Children.Add(T("Запуск ВМ буде в наступній збірці.", 13, false, true));
@@ -75,7 +77,7 @@ namespace VibedVM.App
             var ic = T(icon, 28, true); ic.Foreground = new SolidColorBrush(filled ? _p.OnAccent : _p.Text); ic.HorizontalAlignment = HorizontalAlignment.Center;
             var tx = T(text, 13, true); tx.Foreground = new SolidColorBrush(filled ? _p.OnAccent : _p.Text); tx.HorizontalAlignment = HorizontalAlignment.Center;
             st.Children.Add(ic); st.Children.Add(tx);
-            b.Content = st; b.Padding = new Thickness(22, 12, 22, 12); b.MinWidth = 120;
+            b.Content = st; b.Padding = new Thickness(22 * K, 12 * K, 22 * K, 12 * K); b.MinWidth = 120 * K;
             return b;
         }
 
@@ -98,15 +100,14 @@ namespace VibedVM.App
 
         UIElement WizardPage()
         {
-            var sp = new StackPanel { Spacing = 14, MaxWidth = 760, HorizontalAlignment = HorizontalAlignment.Center };
+            var sp = new StackPanel { Spacing = 14, MaxWidth = 900 * K, HorizontalAlignment = HorizontalAlignment.Center };
             sp.Margin = new Thickness(0, 10, 0, 0);
-            sp.Children.Add(T("Нова віртуальна машина · крок " + _wz + " з 4", 13, false, true));
+            sp.Children.Add(T("Нова віртуальна машина · крок " + _wz + " з 3", 13, false, true));
             switch (_wz)
             {
                 case 1: WzName(sp); break;
                 case 2: WzIso(sp); break;
-                case 3: WzSpecs(sp); break;
-                default: WzOptions(sp); break;
+                default: WzSpecs(sp, false); break;
             }
             if (!string.IsNullOrEmpty(_wzError)) sp.Children.Add(T(_wzError, 14));
             if (!string.IsNullOrEmpty(_wzBusy)) { sp.Children.Add(T(_wzBusy, 14, false, true)); sp.Children.Add(new ProgressBar { IsIndeterminate = true }); }
@@ -116,7 +117,7 @@ namespace VibedVM.App
         void WizardFooter(StackPanel left, StackPanel right)
         {
             if (_wz > 1) left.Children.Add(Btn("Назад", () => { _wzError = null; _wz--; Render(); }, false));
-            if (_wz == 4) right.Children.Add(Btn("Створити ВМ", () => _ = CreateVmAsync(), true, _wzBusy == null));
+            if (_wz == 3) right.Children.Add(Btn("Створити ВМ", () => _ = CreateVmAsync(), true, _wzBusy == null));
             else right.Children.Add(Btn("Далі", WizardNext));
         }
 
@@ -156,16 +157,16 @@ namespace VibedVM.App
                 sp.Children.Add(T(_presetMatched ? "Виявлено: " + _preset.Name + (_isoLabel != null ? "  (мітка тома: " + _isoLabel + ")" : "") : "Систему не впізнано — буде загальний набір налаштувань, його можна змінити на наступному кроці.", 15, true));
         }
 
-        void WzSpecs(StackPanel sp)
+        void WzSpecs(StackPanel sp, bool edit)
         {
-            sp.Children.Add(T("Обери характеристики твоєї ВМ", 30, true));
+            if (!edit) sp.Children.Add(T("Обери характеристики твоєї ВМ", 30, true));
             if (_presetMatched)
                 sp.Children.Add(T("✓ Виявлено " + _preset.Name + " — підібрано найкращі налаштування. " + (_preset.Note ?? ""), 15, true));
             else
                 sp.Children.Add(T("Систему не впізнано, обрано загальний пресет. Налаштуй вручну.", 15, false, true));
 
             // пресет
-            var pc = new ComboBox { Width = 320, Header = "Пресет" };
+            var pc = new ComboBox { Width = 380 * K, Header = "Пресет" };
             int sel = 0, i = 0;
             foreach (var pr in Presets.All) { pc.Items.Add(pr.Name); if (_preset != null && pr.Id == _preset.Id) sel = i; i++; }
             pc.SelectedIndex = sel;
@@ -192,21 +193,99 @@ namespace VibedVM.App
             _vm.RamMb = (int)sl.Value; upd();
             sp.Children.Add(sl); sp.Children.Add(ramLabel);
 
-            // диск
-            sp.Children.Add(T("Розмір диска ВМ, ГБ", 15, true));
-            var nb = new NumberBox { Minimum = 1, Maximum = 4096, Value = _vm.DiskGb, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline, SmallChange = 5, LargeChange = 20, Width = 200, HorizontalAlignment = HorizontalAlignment.Left };
-            nb.ValueChanged += (s, e) => { if (!double.IsNaN(nb.Value)) _vm.DiskGb = (int)nb.Value; };
-            sp.Children.Add(nb);
+            if (!edit)
+            {
+                // диск
+                sp.Children.Add(T("Розмір диска ВМ, ГБ", 15, true));
+                var nb = new NumberBox { Minimum = 1, Maximum = 4096, Value = _vm.DiskGb, SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline, SmallChange = 5, LargeChange = 20, Width = 220 * K, HorizontalAlignment = HorizontalAlignment.Left };
+                nb.ValueChanged += (s, e) => { if (!double.IsNaN(nb.Value)) _vm.DiskGb = (int)nb.Value; };
+                sp.Children.Add(nb);
 
-            // розташування
-            sp.Children.Add(T("Де зберігати ВМ", 15, true));
-            if (string.IsNullOrEmpty(_vm.Dir)) _vm.Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "VibedVM", VmStore.SafeFolderName(_vm.Name));
-            var dirRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-            var dirBox = Box(_vm.Dir, v => _vm.Dir = v); dirBox.Width = 480;
-            dirRow.Children.Add(dirBox);
-            dirRow.Children.Add(Btn("Обрати…", () => _ = PickFolderAsync(), false));
-            sp.Children.Add(dirRow);
-            sp.Children.Add(T(FreeSpaceText(_vm.Dir), 13, false, true));
+                // розташування
+                sp.Children.Add(T("Де зберігати ВМ", 15, true));
+                if (string.IsNullOrEmpty(_vm.Dir)) _vm.Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "VibedVM", VmStore.SafeFolderName(_vm.Name));
+                var dirRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+                var dirBox = Box(_vm.Dir, v => _vm.Dir = v); dirBox.Width = 520 * K;
+                dirRow.Children.Add(dirBox);
+                dirRow.Children.Add(Btn("Обрати…", () => _ = PickFolderAsync(), false));
+                sp.Children.Add(dirRow);
+                sp.Children.Add(T(FreeSpaceText(_vm.Dir), 13, false, true));
+            }
+            else
+            {
+                sp.Children.Add(T("Диск: " + _vm.DiskGb + " ГБ, папка: " + _vm.Dir + " (змінити після створення поки не можна)", 14, false, true));
+            }
+
+            // ядра, BIOS/UEFI, TPM, гіпервізор, екран — в основних налаштуваннях
+            sp.Children.Add(T("Ядра процесора (на ПК: " + _hostCpus + ")", 15, true));
+            var cs = new Slider { Minimum = 1, Maximum = Math.Max(1, _hostCpus), StepFrequency = 1, Value = Math.Min(Math.Max(1, _vm.Cpus), Math.Max(1, _hostCpus)) };
+            var cl = T(_vm.Cpus + " яд.", 14, false, true);
+            cs.ValueChanged += (s, e) => { _vm.Cpus = (int)cs.Value; cl.Text = _vm.Cpus + " яд."; };
+            sp.Children.Add(cs); sp.Children.Add(cl);
+
+            var fw = new ComboBox { Width = 380 * K, Header = "Прошивка" };
+            fw.Items.Add("BIOS (класична)"); fw.Items.Add("UEFI");
+            fw.SelectedIndex = _vm.Uefi ? 1 : 0;
+            fw.SelectionChanged += (s, e) => _vm.Uefi = fw.SelectedIndex == 1;
+            sp.Children.Add(fw);
+            var tpm = new ToggleSwitch { Header = "Віртуальний TPM 2.0", IsOn = _vm.Tpm };
+            tpm.Toggled += (s, e) => _vm.Tpm = tpm.IsOn;
+            sp.Children.Add(tpm);
+
+            var acc = new ComboBox { Width = 380 * K, Header = "Гіпервізор (прискорення ВМ)" };
+            acc.Items.Add("Авто (WHPX, якщо доступний)"); acc.Items.Add("WHPX (Windows Hypervisor Platform)"); acc.Items.Add("Без прискорення (TCG, повільно)");
+            acc.SelectedIndex = _vm.Accel == "whpx" ? 1 : _vm.Accel == "tcg" ? 2 : 0;
+            acc.SelectionChanged += (s, e) => _vm.Accel = acc.SelectedIndex == 1 ? "whpx" : acc.SelectedIndex == 2 ? "tcg" : "auto";
+            sp.Children.Add(acc);
+
+            var res = new ComboBox { Width = 380 * K, Header = "Розмір екрана ВМ" };
+            var sizes = new[] { new[] { 0, 0 }, new[] { 1280, 720 }, new[] { 1366, 768 }, new[] { 1600, 900 }, new[] { 1920, 1080 }, new[] { 2560, 1440 } };
+            int si = 0;
+            for (int i2 = 0; i2 < sizes.Length; i2++)
+            {
+                res.Items.Add(sizes[i2][0] == 0 ? "Авто" : sizes[i2][0] + " × " + sizes[i2][1]);
+                if (sizes[i2][0] == _vm.Width && sizes[i2][1] == _vm.Height) si = i2;
+            }
+            res.SelectedIndex = si;
+            res.SelectionChanged += (s, e) => { if (res.SelectedIndex >= 0) { _vm.Width = sizes[res.SelectedIndex][0]; _vm.Height = sizes[res.SelectedIndex][1]; } };
+            sp.Children.Add(res);
+        }
+
+        // ---------- налаштування існуючої ВМ ----------
+        VmConfig _editing;
+
+        void StartEdit(VmConfig vm)
+        {
+            _editing = vm;
+            _vm = System.Text.Json.JsonSerializer.Deserialize<VmConfig>(System.Text.Json.JsonSerializer.Serialize(vm));
+            _hostRam = HostInfo.TotalRamMb(); _hostCpus = Environment.ProcessorCount;
+            bool m; _preset = Presets.All[0]; foreach (var pr in Presets.All) if (pr.Id == _vm.Preset) _preset = pr;
+            _presetMatched = true; _userPickedPreset = true; _wzError = null; _wzBusy = null;
+        }
+
+        UIElement EditVmPage()
+        {
+            var sp = new StackPanel { Spacing = 14, MaxWidth = 900 * K, HorizontalAlignment = HorizontalAlignment.Center };
+            sp.Children.Add(T("Налаштування ВМ", 30, true));
+            sp.Children.Add(T("Назва", 15, true));
+            sp.Children.Add(Box(_vm.Name, v => _vm.Name = v, "Назва"));
+            sp.Children.Add(T("Образ ОС", 15, true));
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
+            row.Children.Add(Btn("📂 Змінити образ…", () => _ = PickIsoAsync(), false));
+            sp.Children.Add(row);
+            sp.Children.Add(T(string.IsNullOrEmpty(_vm.IsoPath) ? "Файл не обрано." : _vm.IsoPath, 13, false, true));
+            WzSpecs(sp, true);
+            if (!string.IsNullOrEmpty(_wzError)) sp.Children.Add(T(_wzError, 14));
+            return sp;
+        }
+
+        void SaveEdit()
+        {
+            if (string.IsNullOrWhiteSpace(_vm.Name)) { _wzError = "Вкажи назву ВМ."; Render(); return; }
+            int i = _vms.IndexOf(_editing);
+            if (i >= 0) _vms[i] = _vm;
+            VmStore.Save(_vmsPath, _vms);
+            Go(Step.Main);
         }
 
         string FreeSpaceText(string dir)
@@ -219,42 +298,6 @@ namespace VibedVM.App
                 return "Вільно на диску " + root + ": " + free.ToString("0.0") + " ГБ" + (free < _vm.DiskGb ? " — менше, ніж розмір диска ВМ" : "");
             }
             catch { return ""; }
-        }
-
-        void WzOptions(StackPanel sp)
-        {
-            sp.Children.Add(T("Додатково (за бажанням)", 30, true));
-            sp.Children.Add(T("Можна нічого не змінювати — типові значення підходять більшості.", 15, false, true));
-
-            var acc = new ComboBox { Width = 380, Header = "Гіпервізор (прискорення ВМ)" };
-            acc.Items.Add("Авто (WHPX, якщо доступний)"); acc.Items.Add("WHPX (Windows Hypervisor Platform)"); acc.Items.Add("Без прискорення (TCG, повільно)");
-            acc.SelectedIndex = _vm.Accel == "whpx" ? 1 : _vm.Accel == "tcg" ? 2 : 0;
-            acc.SelectionChanged += (s, e) => _vm.Accel = acc.SelectedIndex == 1 ? "whpx" : acc.SelectedIndex == 2 ? "tcg" : "auto";
-            sp.Children.Add(acc);
-
-            var res = new ComboBox { Width = 380, Header = "Розмір екрана ВМ" };
-            var sizes = new[] { new[] { 0, 0 }, new[] { 1280, 720 }, new[] { 1366, 768 }, new[] { 1600, 900 }, new[] { 1920, 1080 }, new[] { 2560, 1440 } };
-            int si = 0;
-            for (int i = 0; i < sizes.Length; i++)
-            {
-                res.Items.Add(sizes[i][0] == 0 ? "Авто" : sizes[i][0] + " × " + sizes[i][1]);
-                if (sizes[i][0] == _vm.Width && sizes[i][1] == _vm.Height) si = i;
-            }
-            res.SelectedIndex = si;
-            res.SelectionChanged += (s, e) => { if (res.SelectedIndex >= 0) { _vm.Width = sizes[res.SelectedIndex][0]; _vm.Height = sizes[res.SelectedIndex][1]; } };
-            sp.Children.Add(res);
-
-            sp.Children.Add(T("Ядра процесора (на ПК: " + _hostCpus + ")", 15, true));
-            var cs = new Slider { Minimum = 1, Maximum = Math.Max(1, _hostCpus), StepFrequency = 1, Value = Math.Min(Math.Max(1, _vm.Cpus), Math.Max(1, _hostCpus)), Width = 380, HorizontalAlignment = HorizontalAlignment.Left };
-            var cl = T(_vm.Cpus + " яд.", 14, false, true);
-            cs.ValueChanged += (s, e) => { _vm.Cpus = (int)cs.Value; cl.Text = _vm.Cpus + " яд."; };
-            sp.Children.Add(cs); sp.Children.Add(cl);
-
-            var uefi = new ToggleSwitch { Header = "UEFI замість BIOS", IsOn = _vm.Uefi, Foreground = new SolidColorBrush(_p.Text) };
-            uefi.Toggled += (s, e) => _vm.Uefi = uefi.IsOn;
-            var tpm = new ToggleSwitch { Header = "Віртуальний TPM 2.0", IsOn = _vm.Tpm, Foreground = new SolidColorBrush(_p.Text) };
-            tpm.Toggled += (s, e) => _vm.Tpm = tpm.IsOn;
-            sp.Children.Add(uefi); sp.Children.Add(tpm);
         }
 
         // ---------- логіка ----------
@@ -281,8 +324,11 @@ namespace VibedVM.App
                 if (f == null) return;
                 _vm.IsoPath = f.Path; _wzError = null;
                 _isoLabel = await Task.Run(() => IsoProbe.ReadVolumeLabel(f.Path));
-                bool m; _preset = Presets.Detect(Path.GetFileName(f.Path), _isoLabel, out m); _presetMatched = m; _userPickedPreset = false;
-                ApplyPreset();
+                if (_step == Step.NewVm)
+                {
+                    bool m; _preset = Presets.Detect(Path.GetFileName(f.Path), _isoLabel, out m); _presetMatched = m; _userPickedPreset = false;
+                    ApplyPreset();
+                }
             }
             catch (Exception ex) { _wzError = "Не вдалося обрати файл: " + ex.Message; }
             Render();

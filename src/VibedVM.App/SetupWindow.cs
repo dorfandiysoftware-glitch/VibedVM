@@ -17,7 +17,7 @@ namespace VibedVM.App
 {
     public sealed partial class SetupWindow : Window
     {
-        enum Step { Welcome, Qemu, Style, Crash, Done, Main, NewVm }
+        enum Step { Welcome, Qemu, Style, Crash, Done, Main, NewVm, EditVm, Settings }
         enum QState { Checking, Found, Missing, Downloading, Failed }
 
         sealed class ThemeInfo { public string Id, Name; public bool Ready; }
@@ -33,6 +33,8 @@ namespace VibedVM.App
             new ThemeInfo{Id="liquid",Name="Liquid Glass"},
             new ThemeInfo{Id="fusion",Name="Fusion"},
         };
+
+        internal const double K = 1.3; // загальний масштаб інтерфейсу
 
         readonly string _settingsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VibedVM", "settings.json");
         readonly AppSettings _s;
@@ -53,7 +55,7 @@ namespace VibedVM.App
             _step = _s.SetupDone ? Step.Main : Step.Welcome;
             try
             {
-                AppWindow.Resize(new SizeInt32(1000, 700));
+                AppWindow.Resize(new SizeInt32(1360, 920));
                 var ico = Path.Combine(AppContext.BaseDirectory, "Assets", "icon.ico");
                 if (File.Exists(ico)) AppWindow.SetIcon(ico);
             }
@@ -76,7 +78,7 @@ namespace VibedVM.App
         {
             return new TextBlock
             {
-                Text = text, FontSize = size, TextWrapping = TextWrapping.Wrap,
+                Text = text, FontSize = size * K, TextWrapping = TextWrapping.Wrap,
                 FontWeight = bold ? FontWeights.SemiBold : FontWeights.Normal,
                 Foreground = B(dim ? _p.TextDim : _p.Text), FontFamily = new FontFamily(_p.Font)
             };
@@ -89,8 +91,8 @@ namespace VibedVM.App
             var b = new Button
             {
                 Content = text, Background = B(bg), Foreground = B(fg), BorderThickness = new Thickness(0),
-                CornerRadius = new CornerRadius(_p.ButtonRadius), Padding = new Thickness(24, 12, 24, 12),
-                FontSize = 15, FontWeight = FontWeights.SemiBold, IsEnabled = enabled, FontFamily = new FontFamily(_p.Font)
+                CornerRadius = new CornerRadius(_p.ButtonRadius), Padding = new Thickness(24 * K, 12 * K, 24 * K, 12 * K),
+                FontSize = 15 * K, FontWeight = FontWeights.SemiBold, IsEnabled = enabled, FontFamily = new FontFamily(_p.Font)
             };
             var hover = Blend(bg, fg, 0.10); var press = Blend(bg, fg, 0.18);
             foreach (var n in new[] { "ButtonBackground", "ButtonBackgroundDisabled" }) b.Resources[n] = B(bg);
@@ -111,7 +113,7 @@ namespace VibedVM.App
             var bg = selected ? _p.AccentContainer : _p.Card;
             var b = new Button
             {
-                Content = content, Width = w, Padding = new Thickness(14), Margin = new Thickness(0, 0, 12, 12),
+                Content = content, Width = w * K, Padding = new Thickness(14 * K), Margin = new Thickness(0, 0, 12 * K, 12 * K),
                 HorizontalContentAlignment = HorizontalAlignment.Left, VerticalContentAlignment = VerticalAlignment.Top,
                 Background = B(bg), BorderBrush = B(selected ? _p.Accent : _p.Outline),
                 BorderThickness = new Thickness(selected ? 2 : 1), CornerRadius = new CornerRadius(_p.CardRadius * 0.6),
@@ -127,25 +129,80 @@ namespace VibedVM.App
         }
 
         // ---------- каркас ----------
+        void ApplyControlResources(ResourceDictionary r)
+        {
+            Action<string[], Color> set = (keys, c) => { foreach (var k in keys) r[k] = B(c); };
+            var hover = Blend(_p.CardAlt, _p.Text, 0.08);
+            set(new[] { "TextControlBackground", "TextControlBackgroundPointerOver", "TextControlBackgroundFocused", "TextControlBackgroundDisabled",
+                        "ComboBoxBackground", "ComboBoxBackgroundPointerOver", "ComboBoxBackgroundPressed", "ComboBoxBackgroundFocused", "ComboBoxBackgroundDisabled" }, _p.CardAlt);
+            set(new[] { "TextControlForeground", "TextControlForegroundPointerOver", "TextControlForegroundFocused", "TextControlHeaderForeground",
+                        "ComboBoxForeground", "ComboBoxForegroundPointerOver", "ComboBoxForegroundPressed", "ComboBoxForegroundFocused", "ComboBoxHeaderForeground",
+                        "ComboBoxItemForeground", "ComboBoxItemForegroundPointerOver", "ComboBoxItemForegroundSelected", "ComboBoxItemForegroundSelectedPointerOver",
+                        "ToggleSwitchHeaderForeground", "ToggleSwitchContentForeground", "MenuFlyoutItemForeground", "MenuFlyoutItemForegroundPointerOver",
+                        "SliderHeaderForeground", "NumberBoxHeaderForeground" }, _p.Text);
+            set(new[] { "TextControlPlaceholderForeground", "TextControlPlaceholderForegroundPointerOver", "TextControlPlaceholderForegroundFocused", "ComboBoxPlaceHolderForeground", "ComboBoxChevronForeground", "ComboBoxChevronForegroundPointerOver", "ComboBoxChevronForegroundPressed" }, _p.TextDim);
+            set(new[] { "TextControlBorderBrush", "TextControlBorderBrushPointerOver", "ComboBoxBorderBrush", "ComboBoxBorderBrushPointerOver", "ComboBoxBorderBrushPressed", "ToggleSwitchStrokeOff", "ToggleSwitchStrokeOffPointerOver", "ToggleSwitchStrokeOffPressed" }, _p.Outline);
+            set(new[] { "TextControlBorderBrushFocused", "ComboBoxBorderBrushFocused", "ToggleSwitchStrokeOn", "ToggleSwitchStrokeOnPointerOver", "ToggleSwitchStrokeOnPressed" }, _p.Accent);
+            set(new[] { "ComboBoxDropDownBackground", "FlyoutPresenterBackground", "MenuFlyoutPresenterBackground" }, _p.Card);
+            set(new[] { "ComboBoxDropDownBorderBrush", "FlyoutBorderThemeBrush", "MenuFlyoutPresenterBorderBrush" }, _p.Outline);
+            set(new[] { "ComboBoxItemBackgroundPointerOver", "ComboBoxItemBackgroundPressed", "MenuFlyoutItemBackgroundPointerOver", "MenuFlyoutItemBackgroundPressed" }, hover);
+            set(new[] { "ComboBoxItemBackgroundSelected", "ComboBoxItemBackgroundSelectedPointerOver", "ComboBoxItemBackgroundSelectedPressed" }, _p.AccentContainer);
+            set(new[] { "SliderTrackFill", "SliderTrackFillPointerOver", "SliderTrackFillPressed" }, _p.CardAlt);
+            set(new[] { "SliderTrackValueFill", "SliderTrackValueFillPointerOver", "SliderTrackValueFillPressed", "SliderThumbBackground", "SliderThumbBackgroundPointerOver", "SliderThumbBackgroundPressed",
+                        "ToggleSwitchFillOn", "ToggleSwitchFillOnPointerOver", "ToggleSwitchFillOnPressed", "ProgressBarForeground" }, _p.Accent);
+            set(new[] { "ToggleSwitchKnobFillOn", "ToggleSwitchKnobFillOnPointerOver", "ToggleSwitchKnobFillOnPressed" }, _p.OnAccent);
+            set(new[] { "ToggleSwitchFillOff", "ToggleSwitchFillOffPointerOver", "ToggleSwitchFillOffPressed", "ProgressBarBackground" }, _p.CardAlt);
+            set(new[] { "ToggleSwitchKnobFillOff", "ToggleSwitchKnobFillOffPointerOver", "ToggleSwitchKnobFillOffPressed" }, _p.TextDim);
+            set(new[] { "ToggleSwitchContainerBackground", "ToggleSwitchContainerBackgroundPointerOver", "ToggleSwitchContainerBackgroundPressed" }, Colors.Transparent);
+            r["ControlContentThemeFontSize"] = 15 * K;
+            r["TextControlThemeMinHeight"] = 32 * K;
+            double cr = _p.Mica ? 4 : 14;
+            r["ControlCornerRadius"] = new CornerRadius(cr);
+            r["OverlayCornerRadius"] = new CornerRadius(_p.Mica ? 8 : 20);
+        }
+
         void Render()
         {
             BuildPalette();
-            var root = new Grid { Background = B(_p.Mica ? Colors.Transparent : _p.Bg), Padding = new Thickness(40, 28, 40, 24) };
-            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Auto) });
-            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-            root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Auto) });
+            var root = new Grid { Background = B(_p.Mica ? Colors.Transparent : _p.Bg), RequestedTheme = _p.Dark ? ElementTheme.Dark : ElementTheme.Light };
+            ApplyControlResources(root.Resources);
+            for (int i = 0; i < 4; i++)
+                root.RowDefinitions.Add(new RowDefinition { Height = i == 2 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto });
 
-            if (_step == Step.NewVm)
+            // власний заголовок вікна (щоб не було білої смуги)
+            var title = new Grid { Height = 44, Padding = new Thickness(16, 0, 0, 0) };
+            var tl = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, VerticalAlignment = VerticalAlignment.Center };
+            var png = Path.Combine(AppContext.BaseDirectory, "Assets", "icon.png");
+            if (File.Exists(png)) tl.Children.Add(new Image { Width = 20, Height = 20, Source = new BitmapImage(new Uri(png)) });
+            tl.Children.Add(new TextBlock { Text = "VibedVM", FontSize = 13, Foreground = B(_p.TextDim), VerticalAlignment = VerticalAlignment.Center });
+            title.Children.Add(tl);
+            root.Children.Add(title);
+            try
             {
-                var back = Btn("←  До списку ВМ", () => Go(Step.Main), false);
+                ExtendsContentIntoTitleBar = true;
+                SetTitleBar(title);
+                var tb = AppWindow.TitleBar;
+                tb.ButtonBackgroundColor = Colors.Transparent; tb.ButtonInactiveBackgroundColor = Colors.Transparent;
+                tb.ButtonForegroundColor = _p.Text; tb.ButtonInactiveForegroundColor = _p.TextDim;
+                tb.ButtonHoverBackgroundColor = Blend(_p.Bg, _p.Text, 0.12); tb.ButtonHoverForegroundColor = _p.Text;
+                tb.ButtonPressedBackgroundColor = Blend(_p.Bg, _p.Text, 0.2); tb.ButtonPressedForegroundColor = _p.Text;
+            }
+            catch { }
+
+            // шапка: «назад» або номер кроку
+            UIElement header = null;
+            if (_step == Step.NewVm || _step == Step.EditVm || _step == Step.Settings)
+            {
+                var back = Btn("←  До списку ВМ", () => { if (_step == Step.Settings) _s.Save(_settingsPath); Go(Step.Main); }, false);
                 back.HorizontalAlignment = HorizontalAlignment.Left;
-                root.Children.Add(back);
+                header = back;
             }
             else if (_step != Step.Welcome && _step != Step.Main)
+                header = T("Крок " + (int)_step + " з 4", 13, false, true);
+            if (header != null)
             {
-                int idx = (int)_step; // 1..4
-                var h = T("Крок " + idx + " з 4", 13, false, true);
-                root.Children.Add(h);
+                ((FrameworkElement)header).Margin = new Thickness(40, 8, 40, 0);
+                Grid.SetRow((FrameworkElement)header, 1); root.Children.Add(header);
             }
 
             UIElement body;
@@ -157,21 +214,24 @@ namespace VibedVM.App
                 case Step.Crash: body = CrashPage(); break;
                 case Step.Done: body = DonePage(); break;
                 case Step.NewVm: body = WizardPage(); break;
+                case Step.EditVm: body = EditVmPage(); break;
+                case Step.Settings: body = SettingsPage(); break;
                 default: body = VmListPage(); break;
             }
-            var sv = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-            Grid.SetRow(sv, 1); root.Children.Add(sv);
+            var sv = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(40, 12, 40, 12) };
+            Grid.SetRow(sv, 2); root.Children.Add(sv);
 
-            var footer = new Grid { Margin = new Thickness(0, 16, 0, 0) };
+            var footer = new Grid { Margin = new Thickness(40, 8, 40, 24) };
             footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var left = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
             var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
             FooterButtons(left, right);
-            right.Children.Add(DesignButton());
+            bool inSetup = _step == Step.Welcome || _step == Step.Qemu || _step == Step.Style || _step == Step.Crash || _step == Step.Done;
+            if (inSetup) right.Children.Add(DesignButton());
             Grid.SetColumn(right, 1);
             footer.Children.Add(left); footer.Children.Add(right);
-            Grid.SetRow(footer, 2); root.Children.Add(footer);
+            Grid.SetRow(footer, 3); root.Children.Add(footer);
             Content = root;
         }
 
@@ -194,6 +254,10 @@ namespace VibedVM.App
                     break;
                 case Step.NewVm:
                     WizardFooter(left, right);
+                    break;
+                case Step.EditVm:
+                    left.Children.Add(Btn("Скасувати", () => Go(Step.Main), false));
+                    right.Children.Add(Btn("Зберегти", SaveEdit));
                     break;
                 case Step.Done:
                     left.Children.Add(Btn("Назад", () => Go(Step.Crash), false));
@@ -228,9 +292,9 @@ namespace VibedVM.App
         // ---------- сторінки ----------
         UIElement WelcomePage()
         {
-            var sp = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Spacing = 14, MaxWidth = 560 };
+            var sp = new StackPanel { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Spacing = 14, MaxWidth = 560 * K };
             var png = Path.Combine(AppContext.BaseDirectory, "Assets", "icon.png");
-            if (File.Exists(png)) sp.Children.Add(new Image { Width = 150, Height = 150, Source = new BitmapImage(new Uri(png)), HorizontalAlignment = HorizontalAlignment.Center });
+            if (File.Exists(png)) sp.Children.Add(new Image { Width = 150 * K, Height = 150 * K, Source = new BitmapImage(new Uri(png)), HorizontalAlignment = HorizontalAlignment.Center });
             var t = T("VibedVM", 44, true); t.HorizontalAlignment = HorizontalAlignment.Center; sp.Children.Add(t);
             var d = T("Віртуальні машини без зайвого клопоту. Налаштуємо все за кілька кроків.", 17, false, true);
             d.TextAlignment = TextAlignment.Center; sp.Children.Add(d);
@@ -241,7 +305,7 @@ namespace VibedVM.App
 
         UIElement QemuPage()
         {
-            var sp = new StackPanel { Spacing = 14, MaxWidth = 720, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+            var sp = new StackPanel { Spacing = 14, MaxWidth = 720 * K, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
             sp.Children.Add(T("QEMU", 32, true));
             switch (_q)
             {
@@ -279,7 +343,7 @@ namespace VibedVM.App
             var sp = new StackPanel { Spacing = 10 };
             sp.Children.Add(T("Вигляд", 32, true));
             sp.Children.Add(T("Тема", 18, true));
-            var wrap = new VariableSizedWrapGrid { Orientation = Orientation.Horizontal, MaximumRowsOrColumns = 4, ItemWidth = 200 };
+            var wrap = new VariableSizedWrapGrid { Orientation = Orientation.Horizontal, MaximumRowsOrColumns = 4, ItemWidth = 200 * K };
             foreach (var t in Themes)
             {
                 var id = t.Id;
@@ -293,7 +357,7 @@ namespace VibedVM.App
             {
                 var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
                 row.Children.Add(Btn("🎨 Кольори зі шпалер", () => _ = PickWallpaperAsync(), false));
-                row.Children.Add(new TextBlock { Text = _qMsgWall, VerticalAlignment = VerticalAlignment.Center, Foreground = B(_p.TextDim), FontSize = 13, TextWrapping = TextWrapping.Wrap, MaxWidth = 460 });
+                row.Children.Add(new TextBlock { Text = _qMsgWall, VerticalAlignment = VerticalAlignment.Center, Foreground = B(_p.TextDim), FontSize = 13, TextWrapping = TextWrapping.Wrap, MaxWidth = 460 * K });
                 sp.Children.Add(row);
             }
             var lt = T("Розташування кнопок", 18, true); lt.Margin = new Thickness(0, 14, 0, 0); sp.Children.Add(lt);
@@ -344,15 +408,15 @@ namespace VibedVM.App
             {
                 g.Children.Add(new TextBlock { Text = "＋", FontSize = 30, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Foreground = B(_p.TextDim) });
             }
-            return g;
+            return new Viewbox { Width = 190 * K, Height = 96 * K, Stretch = Stretch.Uniform, Child = g, HorizontalAlignment = HorizontalAlignment.Left };
         }
 
         UIElement CrashPage()
         {
-            var sp = new StackPanel { Spacing = 14, MaxWidth = 720, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+            var sp = new StackPanel { Spacing = 14, MaxWidth = 720 * K, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
             sp.Children.Add(T("Звіти про збої", 32, true));
             sp.Children.Add(T("Якщо VibedVM впаде, журнал можна зберегти на цьому комп'ютері — він допоможе знайти причину. Нічого не надсилається в мережу, ти сам вирішуєш, чи ділитися файлом.", 16, false, true));
-            var ts = new ToggleSwitch { Header = "Зберігати журнали збоїв локально", IsOn = _s.CrashLogs, OnContent = "Увімкнено", OffContent = "Вимкнено", Foreground = B(_p.Text) };
+            var ts = new ToggleSwitch { Header = "Зберігати журнали збоїв локально", IsOn = _s.CrashLogs, OnContent = "Увімкнено", OffContent = "Вимкнено" };
             ts.Toggled += (s, e) => _s.CrashLogs = ts.IsOn;
             sp.Children.Add(ts);
             return sp;
@@ -360,12 +424,29 @@ namespace VibedVM.App
 
         UIElement DonePage()
         {
-            var sp = new StackPanel { Spacing = 12, MaxWidth = 720, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
+            var sp = new StackPanel { Spacing = 12, MaxWidth = 720 * K, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
             sp.Children.Add(T("Готово 🎉", 40, true));
             sp.Children.Add(T("QEMU: " + (_qPath ?? _s.QemuPath ?? "не встановлено (можна пізніше)"), 15, false, true));
             sp.Children.Add(T("Тема: " + ThemeName(_s.Theme), 15, false, true));
             sp.Children.Add(T("Розкладка: " + _s.Layout, 15, false, true));
             sp.Children.Add(T("Журнали збоїв: " + (_s.CrashLogs ? "зберігати локально" : "вимкнено"), 15, false, true));
+            return sp;
+        }
+
+        UIElement SettingsPage()
+        {
+            _s.Save(_settingsPath);
+            var sp = new StackPanel { Spacing = 16 };
+            sp.Children.Add(T("Налаштування", 34, true));
+            sp.Children.Add(StylePage());
+            sp.Children.Add(T("Журнали збоїв", 18, true));
+            var ts = new ToggleSwitch { Header = "Зберігати журнали збоїв локально", IsOn = _s.CrashLogs, OnContent = "Увімкнено", OffContent = "Вимкнено" };
+            ts.Toggled += (s, e) => { _s.CrashLogs = ts.IsOn; _s.Save(_settingsPath); };
+            sp.Children.Add(ts);
+            sp.Children.Add(T("QEMU", 18, true));
+            sp.Children.Add(T(_s.QemuPath ?? _qPath ?? "Шлях ще не визначено", 14, false, true));
+            sp.Children.Add(Btn("Перевірити QEMU знову", () => { Go(Step.Qemu); }, false));
+            sp.Children.Add(Btn("Пройти початкове налаштування знову", () => { _s.SetupDone = false; _s.Save(_settingsPath); Go(Step.Welcome); }, false));
             return sp;
         }
 
