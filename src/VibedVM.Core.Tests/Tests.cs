@@ -235,3 +235,17 @@ public class SmartTests
         Assert.True(QemuLaunch.LooksLikeScreenFailure("Property 'VGA.xres' not found"));
     }
 }
+
+
+public class UpdateTests
+{
+    [Fact]
+    public void InstallerDateAndNewer()
+    {
+        Assert.Equal(new DateTime(2025, 12, 24), QemuInstaller.ParseDate("qemu-w64-setup-20251224.exe"));
+        Assert.Null(QemuInstaller.ParseDate("nothing"));
+        Assert.True(QemuInstaller.IsNewer("qemu-w64-setup-20251224.exe", new DateTime(2025, 6, 1)));
+        Assert.False(QemuInstaller.IsNewer("qemu-w64-setup-20251224.exe", new DateTime(2025, 12, 23)));
+        Assert.False(QemuInstaller.IsNewer(null, DateTime.Now));
+    }
+}

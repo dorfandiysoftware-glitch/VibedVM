@@ -62,6 +62,13 @@ namespace VibedVM.App
             }
             catch { }
             Render();
+            if (_s.SetupDone && _s.AutoUpdateQemu) _ = DelayedUpdateAsync();
+        }
+
+        async Task DelayedUpdateAsync()
+        {
+            await Task.Delay(5000);
+            await QemuUpdateAsync(false);
         }
 
         // ---------- тема ----------
@@ -441,11 +448,15 @@ namespace VibedVM.App
         UIElement CrashPage()
         {
             var sp = new StackPanel { Spacing = 14, MaxWidth = 720 * K, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
-            sp.Children.Add(T("Звіти про збої", 32, true));
+            sp.Children.Add(T("Звіти та оновлення", 32, true));
             sp.Children.Add(T("Якщо VibedVM впаде, журнал можна зберегти на цьому комп'ютері — він допоможе знайти причину. Нічого не надсилається в мережу, ти сам вирішуєш, чи ділитися файлом.", 16, false, true));
             var ts = new ToggleSwitch { Header = "Зберігати журнали збоїв локально", IsOn = _s.CrashLogs, OnContent = "Увімкнено", OffContent = "Вимкнено" };
             ts.Toggled += (s, e) => _s.CrashLogs = ts.IsOn;
             sp.Children.Add(ts);
+            var au = new ToggleSwitch { Header = "Автоматично оновлювати QEMU", IsOn = _s.AutoUpdateQemu, OnContent = "Увімкнено", OffContent = "Вимкнено" };
+            au.Toggled += (s2, e2) => _s.AutoUpdateQemu = au.IsOn;
+            sp.Children.Add(au);
+            sp.Children.Add(T("Під час оновлення Windows попросить дозвіл адміністратора. Оновлення не запускається, поки працює ВМ.", 13, false, true));
             return sp;
         }
 
@@ -495,6 +506,15 @@ namespace VibedVM.App
             var ts = new ToggleSwitch { Header = "Зберігати журнали збоїв локально", IsOn = _s.CrashLogs, OnContent = "Увімкнено", OffContent = "Вимкнено" };
             ts.Toggled += (s, e) => { _s.CrashLogs = ts.IsOn; _s.Save(_settingsPath); };
             sp.Children.Add(ts);
+            sp.Children.Add(T("Режим розробника", 18, true));
+            var dm = new ToggleSwitch { Header = "Знімає безпечні обмеження на ядра та ОЗП і додає перемикач логів ВМ", IsOn = _s.DevMode, OnContent = "Увімкнено", OffContent = "Вимкнено" };
+            dm.Toggled += (s, e) => { _s.DevMode = dm.IsOn; _s.Save(_settingsPath); };
+            sp.Children.Add(dm);
+            sp.Children.Add(T("Оновлення QEMU", 18, true));
+            var au = new ToggleSwitch { Header = "Автоматично оновлювати QEMU", IsOn = _s.AutoUpdateQemu, OnContent = "Увімкнено", OffContent = "Вимкнено" };
+            au.Toggled += (s, e) => { _s.AutoUpdateQemu = au.IsOn; _s.Save(_settingsPath); };
+            sp.Children.Add(au);
+            sp.Children.Add(Btn("Перевірити оновлення зараз", () => { _s.Save(_settingsPath); Go(Step.Main); _ = QemuUpdateAsync(true); }, false));
             sp.Children.Add(T("Розумне розпізнавання і виправлення помилок", 18, true));
             sp.Children.Add(SmartTiles());
             sp.Children.Add(T("QEMU", 18, true));

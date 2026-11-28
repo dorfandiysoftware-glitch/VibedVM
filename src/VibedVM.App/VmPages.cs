@@ -31,8 +31,12 @@ namespace VibedVM.App
         {
             if (_vms == null) _vms = VmStore.Load(_vmsPath);
             bool big = _s.Layout != "vmware";
+            var grid = new Grid();
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             var sp = new StackPanel { Spacing = 14 };
             sp.Children.Add(T("VibedVM", 34, true));
+            if (!string.IsNullOrEmpty(_updMsg)) sp.Children.Add(T(_updMsg, 13, false, true));
 
             var bar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
             bar.Children.Add(ToolButton("\uE710", "Створити ВМ", big, () => Go(Step.NewVm), true));
@@ -49,9 +53,7 @@ namespace VibedVM.App
                 foreach (var vm in _vms)
                 {
                     var v = vm;
-                    var c = new Grid();
-                    c.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-                    c.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                    var c = new StackPanel { Spacing = 10 };
                     var info = new StackPanel { Spacing = 2 };
                     info.Children.Add(T(v.Name, 17, true));
                     info.Children.Add(T(PresetName(v.Preset) + " · " + v.RamMb + " МБ · диск " + v.DiskGb + " ГБ · " + v.Cpus + " ядер", 13, false, true));
@@ -60,20 +62,122 @@ namespace VibedVM.App
                     string note;
                     if (_vmNotes.TryGetValue(v.Id, out note)) info.Children.Add(T(note, 12));
                     c.Children.Add(info);
-                    var acts = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, VerticalAlignment = VerticalAlignment.Center };
+                    var acts = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
                     bool running = _running.ContainsKey(v.Id);
                     if (running) acts.Children.Add(Btn("Зупинити", () => StopVm(v), true));
                     else acts.Children.Add(Btn("Запустити", () => _ = LaunchVmAsync(v, false), true));
                     acts.Children.Add(Btn("Налаштування ВМ", () => { StartEdit(v); Go(Step.EditVm); }, false, !running));
                     acts.Children.Add(Btn("Прибрати", () => { _vms.Remove(v); VmStore.Save(_vmsPath, _vms); Render(); }, false, !running));
-                    Grid.SetColumn(acts, 1); c.Children.Add(acts);
-                    wrap.Children.Add(Tile(c, false, true, () => { }, 900));
+                    c.Children.Add(acts);
+                    wrap.Children.Add(Tile(c, false, true, () => { }, 620));
                 }
                 sp.Children.Add(wrap);
-                sp.Children.Add(T("Після встановлення ОС відкрий «Налаштування ВМ» і вимкни підключення образу, щоб ВМ завантажувалась з диска.", 13, false, true));
+                sp.Children.Add(new TextBlock { Text = "Після встановлення ОС відкрий «Налаштування ВМ» і вимкни підключення образу, щоб ВМ завантажувалась з диска.", FontSize = 13 * K, Foreground = B(_p.TextDim), TextWrapping = TextWrapping.Wrap, MaxWidth = 620 * K });
             }
-            return sp;
+            Grid.SetColumn(sp, 0); grid.Children.Add(sp);
+            var panel = LogPanel(); ((FrameworkElement)panel).Margin = new Thickness(24 * K, 0, 0, 0);
+            Grid.SetColumn((FrameworkElement)panel, 1); grid.Children.Add(panel);
+            return grid;
         }
+
+        // ---------- логи ----------
+        readonly List<string> _detLog = new List<string>();
+        readonly List<string> _vmLog = new List<string>();
+        bool _showVmLog;
+        string _updMsg = "";
+        TextBlock _logBlock;
+        ScrollViewer _logScroll;
+
+        string LogText()
+        {
+            var l = (_showVmLog && _s.DevMode) ? _vmLog : _detLog;
+            if (l.Count == 0) return (_showVmLog && _s.DevMode) ? "Поки порожньо. Тут з'являтиметься вивід QEMU." : "Поки порожньо. Тут з'являтимуться події розумного режиму.";
+            return string.Join("\n", l);
+        }
+
+        void AddLog(List<string> l, string msg)
+        {
+            l.Add(DateTime.Now.ToString("HH:mm:ss") + "  " + msg);
+            if (l.Count > 500) l.RemoveRange(0, l.Count - 500);
+            if (_step == Step.Main && _logBlock != null)
+            {
+                _logBlock.Text = LogText();
+                try { _logScroll.UpdateLayout(); _logScroll.ChangeView(null, _logScroll.ScrollableHeight, null); } catch { }
+            }
+        }
+
+        void DetLog(string msg) { AddLog(_detLog, msg); }
+
+        UIElement LogPanel()
+        {
+            var b = new Border { Background = B(_p.Card), CornerRadius = new CornerRadius(_p.CardRadius * 0.6), Padding = new Thickness(16 * K), MinWidth = 320 * K, VerticalAlignment = VerticalAlignment.Top };
+            var st = new StackPanel { Spacing = 8 };
+            var head = new Grid();
+            head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            bool vmMode = _showVmLog && _s.DevMode;
+            head.Children.Add(T(vmMode ? "Логи ВМ" : "Логи детектора", 16, true));
+            if (_s.DevMode)
+            {
+                var tg = new ToggleSwitch { IsOn = _showVmLog, OnContent = "Логи ВМ", OffContent = "Логи ВМ", MinWidth = 0 };
+                tg.Toggled += (s2, e2) => { if (_showVmLog != tg.IsOn) { _showVmLog = tg.IsOn; Render(); } };
+                Grid.SetColumn(tg, 1); head.Children.Add(tg);
+            }
+            st.Children.Add(head);
+            _logBlock = new TextBlock { Text = LogText(), FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 12 * K, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true, Foreground = B(_p.TextDim) };
+            _logScroll = new ScrollViewer { Content = _logBlock, MaxHeight = 520 * K, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+            st.Children.Add(_logScroll);
+            st.Children.Add(Btn("Очистити", () => { (vmMode ? _vmLog : _detLog).Clear(); Render(); }, false));
+            b.Child = st;
+            return b;
+        }
+
+        // ---------- оновлення QEMU ----------
+        async Task QemuUpdateAsync(bool manual)
+        {
+            try
+            {
+                if (_running.Count > 0) { if (manual) { _updMsg = "Зупини ВМ перед оновленням QEMU."; RefreshMain(); } return; }
+                var exe = _s.QemuPath ?? _qPath;
+                if (exe == null || !File.Exists(exe)) exe = QemuService.Detect(null);
+                if (exe == null) { if (manual) { _updMsg = "QEMU не знайдено."; RefreshMain(); } return; }
+                if (manual) { _updMsg = "QEMU: перевіряю оновлення…"; RefreshMain(); }
+                string html;
+                using (var http = new System.Net.Http.HttpClient())
+                {
+                    http.DefaultRequestHeaders.UserAgent.ParseAdd("VibedVM");
+                    html = await http.GetStringAsync(QemuInstaller.IndexUrl);
+                }
+                var name = QemuInstaller.ParseLatest(html);
+                if (name == null) { if (manual) { _updMsg = "Не вдалося визначити найновішу збірку QEMU."; RefreshMain(); } return; }
+                var exeDate = File.GetLastWriteTime(exe);
+                if (!QemuInstaller.IsNewer(name, exeDate))
+                {
+                    _updMsg = manual ? "QEMU вже актуальний." : "";
+                    DetLog("QEMU: оновлень немає (" + name + ").");
+                    RefreshMain(); return;
+                }
+                DetLog("QEMU: знайдено новішу збірку " + name + ", оновлюю.");
+                _updMsg = "QEMU: знайдено новішу збірку, оновлюю…"; RefreshMain();
+                var path = await QemuService.InstallAsync(x => { }, m => { _updMsg = "QEMU: " + m; RefreshMain(); });
+                _updMsg = path != null ? "QEMU оновлено." : "Не вдалося оновити QEMU.";
+                DetLog(_updMsg);
+                if (path != null) { _qPath = path; _s.QemuPath = path; _s.Save(_settingsPath); }
+            }
+            catch (Exception ex) { _updMsg = "Оновлення QEMU: " + ex.Message; DetLog(_updMsg); }
+            RefreshMain();
+        }
+
+        void RefreshMain() { if (_step == Step.Main) Render(); }
+
+        // ---------- безпечні межі ----------
+        long SafeRamMax(long total)
+        {
+            long m = _s.DevMode ? total - 1024 : total / 2;
+            return Math.Max(512, m / 128 * 128);
+        }
+
+        int CoresMax() { int n = (int)Math.Max(1, _hostCpus); return _s.DevMode ? n : Math.Max(1, n / 2); }
 
         UIElement ToolButton(string glyph, string text, bool big, Action click, bool filled)
         {
@@ -200,7 +304,7 @@ namespace VibedVM.App
 
             // RAM
             long total = _hostRam > 0 ? _hostRam : 8192;
-            long max = Math.Max(512, (total - 1024) / 128 * 128);
+            long max = SafeRamMax(total);
             var ramLabel = new TextBlock { FontSize = 15, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
             Action upd = () =>
             {
@@ -208,7 +312,8 @@ namespace VibedVM.App
                 ramLabel.Foreground = new SolidColorBrush(r <= 0.5 ? Color.FromArgb(255, 60, 179, 113) : r <= 0.75 ? Color.FromArgb(255, 240, 160, 40) : Color.FromArgb(255, 230, 70, 70));
                 ramLabel.Text = _vm.RamMb + " МБ (" + (_vm.RamMb / 1024.0).ToString("0.0") + " ГБ)" + (r > 0.75 ? " — забагато для цього ПК" : r > 0.5 ? " — вище половини ПК" : "");
             };
-            sp.Children.Add(T("Оперативна пам'ять. Усього на комп'ютері: " + (total / 1024.0).ToString("0.0") + " ГБ", 15, true));
+            sp.Children.Add(T("Оперативна пам'ять. Усього на комп'ютері: " + (total / 1024.0).ToString("0.0") + " ГБ" + (_s.DevMode ? "" : " · безпечний максимум " + (max / 1024.0).ToString("0.0") + " ГБ"), 15, true));
+            if (!_s.DevMode) sp.Children.Add(T("Обмеження знімає режим розробника в налаштуваннях VibedVM.", 12, false, true));
             var sl = new Slider { Minimum = 128, Maximum = max, StepFrequency = 128, Value = Math.Min(Math.Max(_vm.RamMb, 128), max) };
             sl.ValueChanged += (s, e) => { _vm.RamMb = (int)sl.Value; upd(); };
             _vm.RamMb = (int)sl.Value; upd();
@@ -236,8 +341,9 @@ namespace VibedVM.App
             }
 
             // ядра, BIOS/UEFI, TPM, гіпервізор, екран — в основних налаштуваннях
-            sp.Children.Add(T("Ядра процесора (на ПК: " + _hostCpus + ")", 15, true));
-            var cs = new Slider { Minimum = 1, Maximum = Math.Max(1, _hostCpus), StepFrequency = 1, Value = Math.Min(Math.Max(1, _vm.Cpus), Math.Max(1, _hostCpus)) };
+            sp.Children.Add(T("Ядра процесора (на ПК: " + _hostCpus + (_s.DevMode ? "" : ", безпечний максимум " + CoresMax()) + ")", 15, true));
+            var cs = new Slider { Minimum = 1, Maximum = Math.Max(1, CoresMax()), StepFrequency = 1, Value = Math.Min(Math.Max(1, _vm.Cpus), Math.Max(1, CoresMax())) };
+            _vm.Cpus = (int)cs.Value;
             var cl = T(_vm.Cpus + " яд.", 14, false, true);
             cs.ValueChanged += (s, e) => { _vm.Cpus = (int)cs.Value; cl.Text = _vm.Cpus + " яд."; };
             sp.Children.Add(cs); sp.Children.Add(cl);
@@ -364,6 +470,7 @@ namespace VibedVM.App
         {
             bool smart = SmartFor(vm);
             _vmNotes.Remove(vm.Id);
+            DetLog("Запуск «" + vm.Name + "». Розумний режим: " + (smart ? "увімкнено" : "вимкнено") + (forceTcg ? ", без WHPX" : "") + (dropScreen ? ", без розміру екрана" : "") + ".");
             var qemu = _s.QemuPath ?? _qPath;
             if (qemu == null || !File.Exists(qemu)) qemu = QemuService.Detect(null);
             if (qemu != null) { _qPath = qemu; _s.QemuPath = qemu; _s.Save(_settingsPath); }
@@ -394,9 +501,11 @@ namespace VibedVM.App
             {
                 var isoPath = vm.IsoPath;
                 modes = await Task.Run(() => IsoProbe.ReadBootModes(isoPath));
+                DetLog("Образ: " + (modes.Known ? "завантаження " + (modes.Bios ? "BIOS" : "") + (modes.Bios && modes.Efi ? " + " : "") + (modes.Efi ? "UEFI" : "") : "тип завантаження не визначено (немає El Torito)") + ".");
             }
             var plan = QemuLaunch.Build(vm, qemu, forceTcg, File.Exists, smart, modes, dropScreen);
-            if (plan.Error != null) { _vmNotes[vm.Id] = plan.Error; Render(); return; }
+            foreach (var w in plan.Warnings) DetLog(w);
+            if (plan.Error != null) { _vmNotes[vm.Id] = plan.Error; DetLog("Помилка: " + plan.Error); Render(); return; }
             try
             {
                 foreach (var c in plan.CopyFiles) { Directory.CreateDirectory(Path.GetDirectoryName(c.Value)); File.Copy(c.Key, c.Value, false); }
@@ -404,8 +513,16 @@ namespace VibedVM.App
                 foreach (var a in plan.Args) psi.ArgumentList.Add(a);
                 var p = new Process { StartInfo = psi, EnableRaisingEvents = true };
                 var started = DateTime.UtcNow;
+                var errSb = new System.Text.StringBuilder();
+                p.ErrorDataReceived += (s0, e0) =>
+                {
+                    if (e0.Data == null) return;
+                    lock (errSb) errSb.AppendLine(e0.Data);
+                    DispatcherQueue.TryEnqueue(() => AddLog(_vmLog, "[" + vm.Name + "] " + e0.Data));
+                };
+                AddLog(_vmLog, "[" + vm.Name + "] " + plan.Exe + " " + string.Join(" ", plan.Args));
                 p.Start();
-                var errTask = p.StandardError.ReadToEndAsync();
+                p.BeginErrorReadLine();
                 _running[vm.Id] = p;
                 _ = ThemeVmWindowAsync(p);
                 var notes = new List<string>(plan.Warnings);
@@ -415,7 +532,7 @@ namespace VibedVM.App
                 p.Exited += async (s, e) =>
                 {
                     string err = "";
-                    try { err = await errTask; } catch { }
+                    try { p.WaitForExit(); lock (errSb) err = errSb.ToString(); } catch { }
                     int code = 0; try { code = p.ExitCode; } catch { }
                     DispatcherQueue.TryEnqueue(async () =>
                     {
@@ -423,12 +540,12 @@ namespace VibedVM.App
                         if (code != 0)
                         {
                             bool fast = (DateTime.UtcNow - started).TotalSeconds < 20;
-                            if (fast && smart && !forceTcg && vm.Accel == "auto" && QemuLaunch.LooksLikeAccelFailure(err)) { await LaunchVmAsync(vm, true, dropScreen); return; }
-                            if (fast && smart && !dropScreen && vm.Width > 0 && QemuLaunch.LooksLikeScreenFailure(err)) { await LaunchVmAsync(vm, forceTcg, true); return; }
+                            if (fast && smart && !forceTcg && vm.Accel == "auto" && QemuLaunch.LooksLikeAccelFailure(err)) { DetLog("WHPX не запустився — перезапуск без прискорення."); await LaunchVmAsync(vm, true, dropScreen); return; }
+                            if (fast && smart && !dropScreen && vm.Width > 0 && QemuLaunch.LooksLikeScreenFailure(err)) { DetLog("Розмір екрана не прийнято — перезапуск без нього."); await LaunchVmAsync(vm, forceTcg, true); return; }
                             var t = (err ?? "").Trim(); if (t.Length > 500) t = t.Substring(0, 500) + "…";
                             _vmNotes[vm.Id] = "QEMU завершився з кодом " + code + (t.Length > 0 ? ": " + t : "") + (!smart && QemuLaunch.LooksLikeAccelFailure(err) ? "\nУвімкни розумний режим у налаштуваннях — він може обійти це сам." : "");
                         }
-                        else _vmNotes.Remove(vm.Id);
+                        else { _vmNotes.Remove(vm.Id); DetLog("«" + vm.Name + "» завершила роботу."); }
                         if (_step == Step.Main) Render();
                     });
                 };
@@ -469,8 +586,9 @@ namespace VibedVM.App
         void ApplyPreset()
         {
             var p = _preset ?? Presets.Generic;
-            _vm.Preset = p.Id; _vm.RamMb = p.RamMb; _vm.DiskGb = p.DiskGb;
-            _vm.Cpus = (int)Math.Min(p.Cpus, Math.Max(1, _hostCpus)); _vm.Uefi = p.Uefi; _vm.Tpm = p.Tpm;
+            long totalRam = _hostRam > 0 ? _hostRam : 8192;
+            _vm.Preset = p.Id; _vm.RamMb = (int)Math.Min(p.RamMb, SafeRamMax(totalRam)); _vm.DiskGb = p.DiskGb;
+            _vm.Cpus = (int)Math.Min(p.Cpus, Math.Max(1, CoresMax())); _vm.Uefi = p.Uefi; _vm.Tpm = p.Tpm;
         }
 
         async Task PickIsoAsync()

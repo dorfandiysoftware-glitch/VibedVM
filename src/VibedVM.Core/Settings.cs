@@ -14,6 +14,8 @@ namespace VibedVM.Core
         public bool CrashLogs { get; set; } = true;
         public string QemuPath { get; set; }
         public string SmartMode { get; set; } = "on";   // on | off | perVm
+        public bool DevMode { get; set; }
+        public bool AutoUpdateQemu { get; set; } = true;
         public bool BlurOn { get; set; }
         public string BlurType { get; set; } = "mica";   // mica | micaalt | acrylic
 

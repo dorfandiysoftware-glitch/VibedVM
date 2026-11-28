@@ -35,6 +35,23 @@ namespace VibedVM.Core
 
     public static class QemuInstaller
     {
+        /// <summary>Дата збірки з назви інсталятора (qemu-w64-setup-YYYYMMDD.exe), або null.</summary>
+        public static DateTime? ParseDate(string name)
+        {
+            if (name == null) return null;
+            var m = Regex.Match(name, @"(\d{4})(\d{2})(\d{2})");
+            if (!m.Success) return null;
+            try { return new DateTime(int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value), int.Parse(m.Groups[3].Value)); }
+            catch { return null; }
+        }
+
+        /// <summary>Евристика: інсталятор новіший за встановлений qemu-system (за датою файлу) більш ніж на slackDays днів.</summary>
+        public static bool IsNewer(string installerName, DateTime installedExeDate, int slackDays = 3)
+        {
+            var d = ParseDate(installerName);
+            return d.HasValue && d.Value.Date > installedExeDate.Date.AddDays(slackDays);
+        }
+
         public const string IndexUrl = "https://qemu.weilnetz.de/w64/";
 
         /// <summary>Назва найновішого qemu-w64-setup-YYYYMMDD.exe зі сторінки-списку, або null.</summary>
