@@ -15,9 +15,9 @@ using Windows.UI;
 
 namespace VibedVM.App
 {
-    public sealed class SetupWindow : Window
+    public sealed partial class SetupWindow : Window
     {
-        enum Step { Welcome, Qemu, Style, Crash, Done, Main }
+        enum Step { Welcome, Qemu, Style, Crash, Done, Main, NewVm }
         enum QState { Checking, Found, Missing, Downloading, Failed }
 
         sealed class ThemeInfo { public string Id, Name; public bool Ready; }
@@ -41,6 +41,9 @@ namespace VibedVM.App
         QState _q = QState.Checking;
         string _qMsg = "", _qPath, _qVersion;
         ProgressBar _bar;
+        TextBlock _qLabel;
+        double _qFrac;
+        string _qCur = "";
         int _qToken;
 
         public SetupWindow()
@@ -132,7 +135,13 @@ namespace VibedVM.App
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
             root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Auto) });
 
-            if (_step != Step.Welcome && _step != Step.Main)
+            if (_step == Step.NewVm)
+            {
+                var back = Btn("←  До списку ВМ", () => Go(Step.Main), false);
+                back.HorizontalAlignment = HorizontalAlignment.Left;
+                root.Children.Add(back);
+            }
+            else if (_step != Step.Welcome && _step != Step.Main)
             {
                 int idx = (int)_step; // 1..4
                 var h = T("Крок " + idx + " з 4", 13, false, true);
@@ -147,7 +156,8 @@ namespace VibedVM.App
                 case Step.Style: body = StylePage(); break;
                 case Step.Crash: body = CrashPage(); break;
                 case Step.Done: body = DonePage(); break;
-                default: body = MainPage(); break;
+                case Step.NewVm: body = WizardPage(); break;
+                default: body = VmListPage(); break;
             }
             var sv = new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
             Grid.SetRow(sv, 1); root.Children.Add(sv);
@@ -182,6 +192,9 @@ namespace VibedVM.App
                     left.Children.Add(Btn("Назад", () => Go(Step.Style), false));
                     right.Children.Add(Btn("Далі", () => Go(Step.Done)));
                     break;
+                case Step.NewVm:
+                    WizardFooter(left, right);
+                    break;
                 case Step.Done:
                     left.Children.Add(Btn("Назад", () => Go(Step.Crash), false));
                     right.Children.Add(Btn("Завершити", () => { _s.SetupDone = true; _s.QemuPath = _qPath ?? _s.QemuPath; _s.Save(_settingsPath); Go(Step.Main); }));
@@ -207,7 +220,8 @@ namespace VibedVM.App
         void Go(Step s)
         {
             _step = s;
-            if (s == Step.Qemu) StartQemuCheck();
+            if (s == Step.Qemu) _ = StartQemuCheck();
+            if (s == Step.NewVm) StartWizard();
             Render();
         }
 
@@ -232,8 +246,11 @@ namespace VibedVM.App
             switch (_q)
             {
                 case QState.Checking:
-                    sp.Children.Add(new ProgressRing { IsActive = true, Width = 40, Height = 40, HorizontalAlignment = HorizontalAlignment.Left });
-                    sp.Children.Add(T("Шукаю QEMU на цьому комп'ютері…", 16, false, true));
+                    sp.Children.Add(T("Шукаю QEMU на цьому комп'ютері…", 16));
+                    _bar = new ProgressBar { Minimum = 0, Maximum = 100, Value = _qFrac };
+                    sp.Children.Add(_bar);
+                    _qLabel = T(_qCur, 12, false, true);
+                    sp.Children.Add(_qLabel);
                     break;
                 case QState.Found:
                     sp.Children.Add(T("Знайдено ✓", 18, true));
@@ -352,15 +369,6 @@ namespace VibedVM.App
             return sp;
         }
 
-        UIElement MainPage()
-        {
-            var sp = new StackPanel { Spacing = 12, MaxWidth = 720, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center };
-            sp.Children.Add(T("VibedVM", 40, true));
-            sp.Children.Add(T("Тут буде головне меню (макет — наступним кроком).\nТема: " + ThemeName(_s.Theme) + ", розкладка: " + _s.Layout + ".", 16, false, true));
-            sp.Children.Add(Btn("Пройти налаштування знову", () => { _s.SetupDone = false; Go(Step.Welcome); }, false));
-            return sp;
-        }
-
         static string ThemeName(string id)
         {
             foreach (var t in Themes) if (t.Id == id) return t.Name;
@@ -368,23 +376,32 @@ namespace VibedVM.App
         }
 
         // ---------- асинхронні дії ----------
-        void StartQemuCheck()
+        async Task StartQemuCheck()
         {
             int token = ++_qToken;
-            _q = QState.Checking;
-            _ = Task.Run(async () =>
+            _q = QState.Checking; _qFrac = 0; _qCur = "";
+            var path = await QemuService.DetectAsync(_s.QemuPath, (i, n, d) =>
             {
-                var path = QemuService.Detect(_s.QemuPath);
-                string ver = path == null ? null : await QemuService.VersionAsync(path);
-                DispatcherQueue.TryEnqueue(async () =>
-                {
-                    if (token != _qToken || _step != Step.Qemu) return;
-                    if (path == null) { _q = QState.Missing; Render(); return; }
-                    _qPath = path; _qVersion = ver; _q = QState.Found; Render();
-                    await Task.Delay(1400);
-                    if (token == _qToken && _step == Step.Qemu) Go(Step.Style);
-                });
+                if (token != _qToken) return;
+                _qFrac = n == 0 ? 100 : i * 100.0 / n;
+                _qCur = d == null ? "" : d + "  (" + Math.Min(i + 1, n) + " з " + n + ")";
+                if (_bar != null) _bar.Value = _qFrac;
+                if (_qLabel != null) _qLabel.Text = _qCur;
             });
+            if (token != _qToken || _step != Step.Qemu) return;
+            if (path == null) { _q = QState.Missing; Render(); return; }
+            _qPath = path; _qVersion = null; _q = QState.Found; Render();
+            _ = FetchVersionAsync(path, token);
+            await Task.Delay(1000);
+            if (token == _qToken && _step == Step.Qemu) Go(Step.Style);
+        }
+
+        async Task FetchVersionAsync(string path, int token)
+        {
+            var v = await QemuService.VersionAsync(path);
+            if (token != _qToken || v == null) return;
+            _qVersion = v;
+            if (_step == Step.Qemu && _q == QState.Found) Render();
         }
 
         async Task InstallAsync()

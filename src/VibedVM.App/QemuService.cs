@@ -2,7 +2,9 @@
 using System;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Threading.Tasks;
 using VibedVM.Core;
@@ -22,6 +24,29 @@ namespace VibedVM.App
                 Environment.GetEnvironmentVariable("LOCALAPPDATA"),
                 extra);
             return QemuLocator.Find(dirs, File.Exists);
+        }
+
+        /// <summary>Пошук із прогресом (i, усього, поточний каталог); кожна перевірка має таймаут, щоб мережеві диски не гальмували.</summary>
+        public static async Task<string> DetectAsync(string hint, Action<int, int, string> progress)
+        {
+            string extra = null;
+            try { if (!string.IsNullOrEmpty(hint)) extra = Path.GetDirectoryName(hint); } catch { }
+            var dirs = QemuLocator.CandidateDirs(
+                Environment.GetEnvironmentVariable("PATH"),
+                Environment.GetEnvironmentVariable("ProgramFiles"),
+                Environment.GetEnvironmentVariable("ProgramFiles(x86)"),
+                Environment.GetEnvironmentVariable("LOCALAPPDATA"),
+                extra).Where(d => !string.IsNullOrWhiteSpace(d)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+            for (int i = 0; i < dirs.Count; i++)
+            {
+                progress(i, dirs.Count, dirs[i]);
+                string p;
+                try { p = Path.Combine(dirs[i].Trim().Trim('"'), QemuLocator.Exe); } catch { continue; }
+                var t = Task.Run(() => { try { return File.Exists(p); } catch { return false; } });
+                if (await Task.WhenAny(t, Task.Delay(1500)) == t && t.Result) { progress(dirs.Count, dirs.Count, p); return p; }
+            }
+            progress(dirs.Count, dirs.Count, null);
+            return null;
         }
 
         public static async Task<string> VersionAsync(string exe)

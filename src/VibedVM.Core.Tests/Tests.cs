@@ -78,3 +78,49 @@ public class CoreTests
         Assert.False(AppSettings.Load(p).SetupDone);
     }
 }
+
+public class VmTests
+{
+    [Theory]
+    [InlineData("Win11_24H2_English_x64.iso", null, "win11")]
+    [InlineData("windows_10_consumer.iso", null, "win10")]
+    [InlineData("x.iso", "CCCOMA_X64FRE_EN-US_DV9", "win11")]
+    [InlineData("ubuntu-24.04-desktop-amd64.iso", null, "linux")]
+    [InlineData("FreeBSD-14.1-RELEASE-amd64-disc1.iso", null, "bsd")]
+    [InlineData("Android-x86-9.0.iso", null, "android")]
+    [InlineData("haiku-r1beta4.iso", null, "haiku")]
+    public void PresetDetected(string file, string label, string id)
+    {
+        bool m; var p = Presets.Detect(file, label, out m);
+        Assert.True(m); Assert.Equal(id, p.Id);
+    }
+
+    [Fact]
+    public void UnknownIsGeneric()
+    {
+        bool m; var p = Presets.Detect("something.img", null, out m);
+        Assert.False(m); Assert.Equal("generic", p.Id);
+    }
+
+    [Fact]
+    public void VolumeLabelRead()
+    {
+        var data = new byte[0x8000 + 2048];
+        data[0x8000] = 1; System.Text.Encoding.ASCII.GetBytes("CD001").CopyTo(data, 0x8000 + 1);
+        System.Text.Encoding.ASCII.GetBytes("MY_LABEL".PadRight(32)).CopyTo(data, 0x8000 + 40);
+        Assert.Equal("MY_LABEL", IsoProbe.ReadVolumeLabel(new MemoryStream(data)));
+        Assert.Null(IsoProbe.ReadVolumeLabel(new MemoryStream(new byte[100])));
+    }
+
+    [Fact]
+    public void StoreRoundTripAndSafeName()
+    {
+        var p = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+        VmStore.Save(p, new System.Collections.Generic.List<VmConfig> { new VmConfig { Name = "A", RamMb = 4096 } });
+        var l = VmStore.Load(p);
+        Assert.Single(l); Assert.Equal(4096, l[0].RamMb);
+        File.Delete(p);
+        Assert.Equal("a_b", VmStore.SafeFolderName("a:b"));
+        Assert.Equal("VM", VmStore.SafeFolderName("  "));
+    }
+}
