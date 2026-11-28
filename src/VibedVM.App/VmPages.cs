@@ -622,7 +622,7 @@ namespace VibedVM.App
                         if (code != 0)
                         {
                             bool fast = (DateTime.UtcNow - started).TotalSeconds < 20;
-                            if (fast && smart && !forceTcg && vm.Accel == "auto" && QemuLaunch.LooksLikeAccelFailure(err)) { DetLog("WHPX не запустився — перезапуск без прискорення."); await LaunchVmAsync(vm, true, dropScreen); return; }
+                            if (fast && smart && !forceTcg && vm.Accel == "auto" && QemuLaunch.LooksLikeAccelFailure(err)) { { var e1 = (err ?? "").Trim(); if (e1.Length > 600) e1 = e1.Substring(0, 600); DetLog("WHPX не запустився — перезапуск без прискорення. Помилка QEMU: " + e1); } await LaunchVmAsync(vm, true, dropScreen); return; }
                             if (fast && smart && !dropScreen && vm.Width > 0 && QemuLaunch.LooksLikeScreenFailure(err)) { DetLog("Розмір екрана не прийнято — перезапуск без нього."); await LaunchVmAsync(vm, forceTcg, true); return; }
                             var keep = new List<string>();
                             foreach (var ln in (err ?? "").Split('\n')) { var l2 = ln.Trim(); if (l2.Length == 0 || l2.Contains("Gtk-WARNING") || l2.Contains("pixbuf") || l2.Contains("Gdk-WARNING")) continue; keep.Add(l2); }
