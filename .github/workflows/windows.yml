@@ -1,0 +1,38 @@
+name: windows
+on:
+  push:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release tag, e.g. v0.1.0 (empty = only build)'
+        required: false
+jobs:
+  build:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+      - name: Test core
+        run: dotnet test src/VibedVM.Core.Tests -c Release
+      - name: Publish app
+        run: >
+          dotnet publish src/VibedVM.App/VibedVM.App.csproj
+          -c Release -r win-x64 --self-contained true -p:Platform=x64
+          -p:WindowsAppSDKSelfContained=true -o out
+      - name: Zip
+        shell: pwsh
+        run: Compress-Archive -Path out\* -DestinationPath VibedVM-win-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VibedVM-win-x64
+          path: VibedVM-win-x64.zip
+      - name: Release
+        if: ${{ github.event.inputs.version != '' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${{ github.event.inputs.version }}" VibedVM-win-x64.zip --title "${{ github.event.inputs.version }}" --notes "Тестова збірка Setup. Розпакуй і запусти VibedVM.exe." --prerelease
