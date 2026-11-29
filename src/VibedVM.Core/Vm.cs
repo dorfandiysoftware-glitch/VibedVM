@@ -33,7 +33,7 @@ namespace VibedVM.Core
         public static readonly OsPreset ReactOs = new OsPreset { Id = "reactos", Name = "ReactOS", RamMb = 1024, DiskGb = 10, Cpus = 1 };
         public static readonly OsPreset Dos = new OsPreset { Id = "dos", Name = "DOS / KolibriOS", RamMb = 128, DiskGb = 1, Cpus = 1 };
         public static readonly OsPreset TempleOs = new OsPreset { Id = "templeos", Name = "TempleOS", RamMb = 512, DiskGb = 2, Cpus = 1 };
-        public static readonly OsPreset Ios = new OsPreset { Id = "ios", Name = "iOS / iPadOS (ARM)", RamMb = 1024, DiskGb = 8, Cpus = 1, Note = "Прошивки Apple для ARM — запуск у QEMU поки неможливий." };
+        public static readonly OsPreset Ios = new OsPreset { Id = "ios", Name = "iOS / iPadOS (ARM)", RamMb = 1024, DiskGb = 8, Cpus = 1, Note = "iOS 1–7 не запускається в стандартному QEMU. VibedVM відкриває окремий емулятор LightTouch/Un1box (форк QEMU) — вкажи його у налаштуваннях ВМ." };
         public static readonly OsPreset Android = new OsPreset { Id = "android", Name = "Android-x86 / Bliss", RamMb = 4096, DiskGb = 16, Cpus = 2 };
         public static readonly OsPreset MacOs = new OsPreset { Id = "macos", Name = "macOS (експериментально)", RamMb = 4096, DiskGb = 80, Cpus = 2, Uefi = true };
         public static readonly OsPreset Generic = new OsPreset { Id = "generic", Name = "Загальний", RamMb = 2048, DiskGb = 20, Cpus = 2 };
@@ -183,6 +183,7 @@ namespace VibedVM.Core
         public bool Smart { get; set; }                // розумний режим для цієї ВМ (коли глобально «для вибраних»)
         public string SystemImage { get; set; }        // Android ARM64: system.img (sparse або raw)
         public string VendorImage { get; set; }        // необов'язково
+        public string ExternalApp { get; set; }        // iOS: шлях до LightTouch/Un1box (exe або cmd)
         public string KernelImage { get; set; }        // власне ядро (32-бітний ARM: zImage із підтримкою virt/virtio)
         public bool Arm32 { get; set; }                // qemu-system-arm замість aarch64
         public string KernelArgs { get; set; }         // додаткові параметри ядра (Android ARM64)

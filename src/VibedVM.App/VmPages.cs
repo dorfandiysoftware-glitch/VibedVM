@@ -402,6 +402,13 @@ namespace VibedVM.App
             var att = new ToggleSwitch { Header = "Підключити образ ОС (завантажуватись з нього)", IsOn = _vm.IsoAttached };
             att.Toggled += (s, e) => _vm.IsoAttached = att.IsOn;
             sp.Children.Add(att);
+            if (_vm.Preset == Presets.Ios.Id)
+            {
+                sp.Children.Add(T("Емулятор iOS", 15, true));
+                sp.Children.Add(T("Стандартний QEMU не вміє iPhone/iPod. Використовується окрема програма LightTouch або Un1box для Windows (форк QEMU, GPL-2.0): вкажи її LightTouch.cmd чи LightTouchWin.exe. Вона сама готує пристрій з прошивки. iPhone OS 1 у ній поки не стартує (білий екран); найкраще працюють iPod touch 2G (iOS 3.1.3/4.2.1).", 13, false, true));
+                sp.Children.Add(Btn("Обрати програму…", () => _ = PickExternalAsync(), false));
+                sp.Children.Add(T("програма: " + (string.IsNullOrEmpty(_vm.ExternalApp) ? "не обрано" : _vm.ExternalApp), 13, false, true));
+            }
             if (_vm.Preset == Presets.Android.Id)
             {
                 sp.Children.Add(T("Android ARM64 (експериментально)", 15, true));
@@ -490,6 +497,24 @@ namespace VibedVM.App
             bool smart = SmartFor(vm);
             _vmNotes.Remove(vm.Id);
             DetLog("Запуск «" + vm.Name + "». Розумний режим: " + (smart ? "увімкнено" : "вимкнено") + (forceTcg ? ", без WHPX" : "") + (dropScreen ? ", без розміру екрана" : "") + ".");
+            if (vm.Preset == Presets.Ios.Id)
+            {
+                if (string.IsNullOrEmpty(vm.ExternalApp) || !File.Exists(vm.ExternalApp))
+                {
+                    _vmNotes[vm.Id] = "Не вказано емулятор iOS — деталі в логах.";
+                    DetLog("iOS не запускається в стандартному QEMU. Відкрий налаштування ВМ і вкажи LightTouch (або Un1box) для Windows — окрему програму на основі форку QEMU. Її збірки: github.com/KlugKlugTG/Un1box (релізи) та github.com/blake-lucas/LightTouch (релізи). Прошивку (.ipsw) вона готує сама, або потрібен готовий .itbase.");
+                    Render(); return;
+                }
+                try
+                {
+                    var psiI = new ProcessStartInfo(vm.ExternalApp) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(vm.ExternalApp) };
+                    Process.Start(psiI);
+                    _vmNotes[vm.Id] = "Відкрито LightTouch/Un1box — керуй пристроєм у його вікні.";
+                    DetLog("Відкрито зовнішній емулятор iOS: " + vm.ExternalApp + ". Пристрій, версію iOS і прошивку обирай у його вікні.");
+                }
+                catch (Exception ex) { _vmNotes[vm.Id] = "Не вдалося відкрити емулятор — деталі в логах."; DetLog("Не вдалося відкрити емулятор iOS: " + ex.Message); }
+                Render(); return;
+            }
             var qemu = _s.QemuPath ?? _qPath;
             if (qemu == null || !File.Exists(qemu)) qemu = QemuService.Detect(null);
             if (qemu != null) { _qPath = qemu; _s.QemuPath = qemu; _s.Save(_settingsPath); }
@@ -525,6 +550,7 @@ namespace VibedVM.App
             // мобільні образи
             ImageKind kind = ImageKind.Unknown;
             if (!string.IsNullOrEmpty(vm.IsoPath) && vm.IsoAttached && File.Exists(vm.IsoPath)) kind = await Task.Run(() => MobileImages.Classify(vm.IsoPath));
+            if (kind == ImageKind.Ipsw && !string.IsNullOrEmpty(vm.ExternalApp) && File.Exists(vm.ExternalApp)) { vm.Preset = Presets.Ios.Id; await LaunchVmAsync(vm, forceTcg, dropScreen); return; }
             if (kind == ImageKind.Ipsw || kind == ImageKind.AndroidSparse)
             {
                 _vmNotes[vm.Id] = "Цей образ запустити не можна — деталі в логах.";
@@ -777,6 +803,20 @@ namespace VibedVM.App
             long totalRam = _hostRam > 0 ? _hostRam : 8192;
             _vm.Preset = p.Id; _vm.RamMb = (int)Math.Min(p.RamMb, SafeRamMax(totalRam)); _vm.DiskGb = p.DiskGb;
             _vm.Cpus = (int)Math.Min(p.Cpus, Math.Max(1, CoresMax())); _vm.Uefi = p.Uefi; _vm.Tpm = p.Tpm;
+        }
+
+        async Task PickExternalAsync()
+        {
+            try
+            {
+                var pk = new Windows.Storage.Pickers.FileOpenPicker();
+                WinRT.Interop.InitializeWithWindow.Initialize(pk, WinRT.Interop.WindowNative.GetWindowHandle(this));
+                foreach (var e in new[] { ".exe", ".cmd", ".bat" }) pk.FileTypeFilter.Add(e);
+                var f = await pk.PickSingleFileAsync();
+                if (f == null) return;
+                _vm.ExternalApp = f.Path; Render();
+            }
+            catch (Exception ex) { _wzError = ex.Message; Render(); }
         }
 
         async Task PickKernelAsync()
