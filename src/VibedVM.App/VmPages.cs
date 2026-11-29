@@ -603,6 +603,25 @@ namespace VibedVM.App
                             cmd = "root=/dev/vda ro rootwait init=/init androidboot.hardware=ranchu androidboot.selinux=permissive";
                             DetLog("GSI: ramdisk і cmdline із boot.img відкинуто; system.img — корінь (/dev/vda).");
                         }
+                        if (kkind == "gzip" && kpath != null)
+                        {
+                            try
+                            {
+                                var rawK = Path.Combine(Path.GetDirectoryName(kpath), "kernel.Image");
+                                await Task.Run(() =>
+                                {
+                                    using (var gi = new FileStream(kpath, FileMode.Open, FileAccess.Read))
+                                    using (var gz = new System.IO.Compression.GZipStream(gi, System.IO.Compression.CompressionMode.Decompress))
+                                    using (var go = File.Create(rawK)) gz.CopyTo(go);
+                                });
+                                var hd = new byte[64]; long sz;
+                                using (var fr = File.OpenRead(rawK)) { sz = fr.Length; fr.Read(hd, 0, 64); }
+                                bool magic = hd[56] == 0x41 && hd[57] == 0x52 && hd[58] == 0x4D && hd[59] == 0x64;
+                                DetLog("Ядро розпаковано: " + (sz / 1024) + " КБ; заголовок ARM64 Image " + (magic ? "є." : "НЕ знайдено — це не ARM64 Image, QEMU його не запустить."));
+                                if (magic) kpath = rawK;
+                            }
+                            catch (Exception ex) { DetLog("Не вдалося розпакувати gzip-ядро: " + ex.Message); }
+                        }
                         if (kkind == "other") DetLog("Ядро не схоже на ARM64 Image/gzip — QEMU, імовірно, його не прийме.");
                         if (kkind.StartsWith("zimage") || kkind.StartsWith("mtk") || mapped.Arm32) arm32 = true;
                         if (arm32 && !string.IsNullOrEmpty(mapped.KernelImage))

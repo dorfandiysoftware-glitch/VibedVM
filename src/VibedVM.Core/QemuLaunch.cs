@@ -145,6 +145,7 @@ namespace VibedVM.Core
             a.Add("-nic"); a.Add("user,model=virtio-net-pci");
             a.Add("-serial"); a.Add("stdio");
             a.Add("-monitor"); a.Add("none");
+            a.Add("-d"); a.Add("guest_errors,unimp");
             plan.Warnings.Add("ARM-гість на x86-комп'ютері працює лише через TCG (повільно). Boot.img від конкретного телефона зазвичай не стартує на віртуальній платі — вивід ядра дивись у логах.");
             return plan;
         }
