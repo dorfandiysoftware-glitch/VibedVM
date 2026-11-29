@@ -110,3 +110,79 @@ namespace VibedVM.Core
         }
     }
 }
+
+namespace VibedVM.Core
+{
+    /// <summary>Android sparse-образи (simg): розпакування у звичайний raw-образ.</summary>
+    public static class SparseImage
+    {
+        public static bool IsSparse(string path)
+        {
+            try
+            {
+                using (var f = File.OpenRead(path))
+                {
+                    var b = new byte[4]; if (f.Read(b, 0, 4) < 4) return false;
+                    return b[0] == 0x3A && b[1] == 0xFF && b[2] == 0x26 && b[3] == 0xED;
+                }
+            }
+            catch { return false; }
+        }
+
+        /// <summary>Перетворює sparse у raw. Повертає false, якщо файл не sparse або пошкоджений.</summary>
+        public static bool ToRaw(Stream src, Stream dst)
+        {
+            var br = new BinaryReader(src);
+            if (src.Length < 28 || br.ReadUInt32() != 0xED26FF3Au) return false;
+            br.ReadUInt16(); br.ReadUInt16();                       // major, minor
+            int fileHdr = br.ReadUInt16(), chunkHdr = br.ReadUInt16();
+            uint blk = br.ReadUInt32(), totalBlks = br.ReadUInt32(), chunks = br.ReadUInt32();
+            br.ReadUInt32();                                        // checksum
+            if (fileHdr < 28 || chunkHdr < 12 || blk == 0 || blk % 4 != 0) return false;
+            src.Position = fileHdr;
+            long outPos = 0;
+            var buf = new byte[1 << 20];
+            for (uint i = 0; i < chunks; i++)
+            {
+                if (src.Position + chunkHdr > src.Length) return false;
+                int type = br.ReadUInt16(); br.ReadUInt16();
+                long sz = br.ReadUInt32(); long total = br.ReadUInt32();
+                if (chunkHdr > 12) src.Position += chunkHdr - 12;
+                long bytes = sz * blk;
+                switch (type)
+                {
+                    case 0xCAC1: // raw
+                        {
+                            dst.Position = outPos; long left = bytes;
+                            while (left > 0) { int n = src.Read(buf, 0, (int)Math.Min(buf.Length, left)); if (n <= 0) return false; dst.Write(buf, 0, n); left -= n; }
+                            outPos += bytes; break;
+                        }
+                    case 0xCAC2: // fill
+                        {
+                            var pat = br.ReadBytes(4); if (pat.Length < 4) return false;
+                            bool zero = pat[0] == 0 && pat[1] == 0 && pat[2] == 0 && pat[3] == 0;
+                            if (!zero)
+                            {
+                                for (int k = 0; k < buf.Length; k += 4) { buf[k] = pat[0]; buf[k + 1] = pat[1]; buf[k + 2] = pat[2]; buf[k + 3] = pat[3]; }
+                                dst.Position = outPos; long left = bytes;
+                                while (left > 0) { int n = (int)Math.Min(buf.Length, left); dst.Write(buf, 0, n); left -= n; }
+                            }
+                            outPos += bytes; break;
+                        }
+                    case 0xCAC3: outPos += bytes; break;            // don't care
+                    case 0xCAC4: br.ReadUInt32(); break;            // crc
+                    default: return false;
+                }
+            }
+            dst.SetLength(Math.Max(outPos, (long)totalBlks * blk));
+            return true;
+        }
+
+        public static bool ToRaw(string srcPath, string dstPath)
+        {
+            using (var s = File.OpenRead(srcPath))
+            using (var d = File.Create(dstPath))
+                return ToRaw(s, d);
+        }
+    }
+}

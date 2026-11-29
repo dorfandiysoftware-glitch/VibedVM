@@ -181,6 +181,9 @@ namespace VibedVM.Core
         public bool Uefi { get; set; }
         public bool Tpm { get; set; }
         public bool Smart { get; set; }                // розумний режим для цієї ВМ (коли глобально «для вибраних»)
+        public string SystemImage { get; set; }        // Android ARM64: system.img (sparse або raw)
+        public string VendorImage { get; set; }        // необов'язково
+        public string KernelArgs { get; set; }         // додаткові параметри ядра (Android ARM64)
         public bool IsoAttached { get; set; } = true;  // завантажуватись з образу (вимкни після встановлення)
     }
 

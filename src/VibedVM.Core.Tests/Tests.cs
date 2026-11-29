@@ -348,3 +348,42 @@ public class KernelKindTests
         Assert.Equal("other", AndroidBootImage.KernelKind(new byte[640]));
     }
 }
+
+
+public class SparseTests
+{
+    [Fact]
+    public void SparseToRaw()
+    {
+        var ms = new MemoryStream(); var w = new BinaryWriter(ms);
+        w.Write(0xED26FF3Au); w.Write((ushort)1); w.Write((ushort)0); w.Write((ushort)28); w.Write((ushort)12);
+        w.Write(4096u); w.Write(4u); w.Write(3u); w.Write(0u);
+        // chunk 1: raw, 1 блок
+        w.Write((ushort)0xCAC1); w.Write((ushort)0); w.Write(1u); w.Write(12u + 4096u);
+        var data = new byte[4096]; for (int i = 0; i < data.Length; i++) data[i] = (byte)(i % 200 + 1); w.Write(data);
+        // chunk 2: fill 0xAB, 1 блок
+        w.Write((ushort)0xCAC2); w.Write((ushort)0); w.Write(1u); w.Write(16u); w.Write(new byte[] { 0xAB, 0xAB, 0xAB, 0xAB });
+        // chunk 3: don't care, 2 блоки
+        w.Write((ushort)0xCAC3); w.Write((ushort)0); w.Write(2u); w.Write(12u);
+        w.Flush(); ms.Position = 0;
+        var dst = new MemoryStream();
+        Assert.True(SparseImage.ToRaw(ms, dst));
+        var raw = dst.ToArray();
+        Assert.Equal(4u * 4096, (uint)raw.Length == 0 ? 0u : 4u * 4096);
+        Assert.Equal(4 * 4096, raw.Length);
+        Assert.Equal(data[10], raw[10]);
+        Assert.Equal(0xAB, raw[4096 + 5]);
+        Assert.Equal(0, raw[8192 + 7]);
+        Assert.False(SparseImage.ToRaw(new MemoryStream(new byte[100]), new MemoryStream()));
+    }
+
+    [Fact]
+    public void ArmPlanHasDisks()
+    {
+        var vm = new VmConfig { Name = "A", RamMb = 2048 };
+        var p = QemuLaunch.BuildAarch64(vm, @"C:\q\qemu-system-x86_64.exe", "k", "r", "c", s => true, @"C:\v\system.raw", @"C:\v\vendor.raw", @"C:\v\d.qcow2");
+        Assert.Contains("virtio-blk-pci,drive=system,serial=system", p.Args);
+        Assert.Contains("virtio-blk-pci,drive=vendor,serial=vendor", p.Args);
+        Assert.Contains("virtio-blk-pci,drive=userdata,serial=userdata", p.Args);
+    }
+}

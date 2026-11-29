@@ -402,6 +402,18 @@ namespace VibedVM.App
             var att = new ToggleSwitch { Header = "Підключити образ ОС (завантажуватись з нього)", IsOn = _vm.IsoAttached };
             att.Toggled += (s, e) => _vm.IsoAttached = att.IsOn;
             sp.Children.Add(att);
+            if (_vm.Preset == Presets.Android.Id)
+            {
+                sp.Children.Add(T("Android ARM64 (експериментально)", 15, true));
+                sp.Children.Add(T("Для ARM64 GSI: образ ОС вище — boot.img (ядро), тут — system.img (sparse чи raw) і за потреби vendor.img.", 13, false, true));
+                var r2 = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
+                r2.Children.Add(Btn("system.img…", () => _ = PickImgAsync(true), false));
+                r2.Children.Add(Btn("vendor.img…", () => _ = PickImgAsync(false), false));
+                sp.Children.Add(r2);
+                sp.Children.Add(T("system: " + (string.IsNullOrEmpty(_vm.SystemImage) ? "не обрано" : _vm.SystemImage), 13, false, true));
+                sp.Children.Add(T("vendor: " + (string.IsNullOrEmpty(_vm.VendorImage) ? "не обрано" : _vm.VendorImage), 13, false, true));
+                sp.Children.Add(Box(_vm.KernelArgs ?? "", v => _vm.KernelArgs = v, "Додаткові параметри ядра (необов'язково)"));
+            }
             if (_s.SmartMode == "perVm")
             {
                 var sm = new ToggleSwitch { Header = "Розумний режим для цієї ВМ", IsOn = _vm.Smart, OnContent = "Увімкнено", OffContent = "Вимкнено" };
@@ -534,6 +546,7 @@ namespace VibedVM.App
                 if (r == null) bad.Add(path); else DetLog("Шлях із кирилицею замінено на «" + r + "».");
                 return r ?? path;
             };
+            mapped.SystemImage = map(vm.SystemImage, false); mapped.VendorImage = map(vm.VendorImage, false);
             mapped.Dir = map(vm.Dir, true); mapped.DiskFile = map(vm.DiskFile, false); mapped.IsoPath = map(vm.IsoPath, false);
             if (bad.Count > 0)
             {
@@ -574,7 +587,36 @@ namespace VibedVM.App
                 }
                 catch (Exception ex) { err2 = "Не вдалося розпакувати boot.img: " + ex.Message; }
                 if (err2 != null) { _vmNotes[vm.Id] = "Не вдалося запустити — деталі в логах."; DetLog(err2); Render(); return; }
-                plan = QemuLaunch.BuildAarch64(mapped, qemu, kpath, rpath, cmd, File.Exists);
+                string sysRaw = null, venRaw = null, userdata = null;
+                try
+                {
+                    var dir = mapped.Dir; var qimg = Path.Combine(Path.GetDirectoryName(qemu) ?? "", "qemu-img.exe");
+                    Func<string, string, string> prep = (src, name) =>
+                    {
+                        if (string.IsNullOrEmpty(src) || !File.Exists(src)) return null;
+                        if (!SparseImage.IsSparse(src)) return src;
+                        var dst = Path.Combine(dir, name + ".raw");
+                        if (File.Exists(dst) && File.GetLastWriteTimeUtc(dst) >= File.GetLastWriteTimeUtc(src)) return dst;
+                        DetLog("Розпаковую sparse " + name + ".img у raw (це може зайняти хвилину)…");
+                        return SparseImage.ToRaw(src, dst) ? dst : null;
+                    };
+                    sysRaw = await Task.Run(() => prep(mapped.SystemImage, "system"));
+                    venRaw = await Task.Run(() => prep(mapped.VendorImage, "vendor"));
+                    if (!string.IsNullOrEmpty(mapped.SystemImage) && sysRaw == null) { _vmNotes[vm.Id] = "Не вдалося запустити — деталі в логах."; DetLog("system.img не вдалося прочитати або розпакувати."); Render(); return; }
+                    if (sysRaw != null)
+                    {
+                        userdata = Path.Combine(dir, "userdata.qcow2");
+                        if (!File.Exists(userdata) && File.Exists(qimg))
+                        {
+                            var ci = Process.Start(new ProcessStartInfo(qimg, "create -f qcow2 \"" + userdata + "\" " + Math.Max(4, vm.DiskGb) + "G") { UseShellExecute = false, CreateNoWindow = true });
+                            await Task.Run(() => ci.WaitForExit());
+                        }
+                        if (!File.Exists(userdata)) userdata = null;
+                    }
+                }
+                catch (Exception ex) { DetLog("Підготовка образів Android: " + ex.Message); }
+                if (!string.IsNullOrEmpty(mapped.KernelArgs)) cmd = (cmd + " " + mapped.KernelArgs).Trim();
+                plan = QemuLaunch.BuildAarch64(mapped, qemu, kpath, rpath, cmd, File.Exists, sysRaw, venRaw, userdata);
                 if (plan.Error == null) DetLog("Профіль «Android ARM64 (експериментальний)»: qemu-system-aarch64, machine virt, TCG.");
             }
             else plan = QemuLaunch.Build(mapped, qemu, forceTcg, File.Exists, smart, modes, dropScreen);
@@ -676,6 +718,21 @@ namespace VibedVM.App
             long totalRam = _hostRam > 0 ? _hostRam : 8192;
             _vm.Preset = p.Id; _vm.RamMb = (int)Math.Min(p.RamMb, SafeRamMax(totalRam)); _vm.DiskGb = p.DiskGb;
             _vm.Cpus = (int)Math.Min(p.Cpus, Math.Max(1, CoresMax())); _vm.Uefi = p.Uefi; _vm.Tpm = p.Tpm;
+        }
+
+        async Task PickImgAsync(bool system)
+        {
+            try
+            {
+                var pk = new Windows.Storage.Pickers.FileOpenPicker();
+                WinRT.Interop.InitializeWithWindow.Initialize(pk, WinRT.Interop.WindowNative.GetWindowHandle(this));
+                foreach (var e in new[] { ".img", ".raw", "*" }) pk.FileTypeFilter.Add(e);
+                var f = await pk.PickSingleFileAsync();
+                if (f == null) return;
+                if (system) _vm.SystemImage = f.Path; else _vm.VendorImage = f.Path;
+                Render();
+            }
+            catch (Exception ex) { _wzError = ex.Message; Render(); }
         }
 
         async Task PickIsoAsync()

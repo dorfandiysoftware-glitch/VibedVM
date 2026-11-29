@@ -107,7 +107,7 @@ namespace VibedVM.Core
         }
 
         /// <summary>Експериментальний профіль: ARM64-ядро (з Android boot.img) на qemu-system-aarch64, machine virt, лише TCG. Вивід послідовного порту іде в stdout.</summary>
-        public static LaunchPlan BuildAarch64(VmConfig vm, string qemuExe, string kernel, string initrd, string cmdline, Func<string, bool> fileExists)
+        public static LaunchPlan BuildAarch64(VmConfig vm, string qemuExe, string kernel, string initrd, string cmdline, Func<string, bool> fileExists, string systemRaw = null, string vendorRaw = null, string userdata = null)
         {
             var plan = new LaunchPlan { CaptureStdout = true };
             string exe = string.IsNullOrEmpty(qemuExe) ? null : Path.Combine(Path.GetDirectoryName(qemuExe), "qemu-system-aarch64.exe");
@@ -123,6 +123,21 @@ namespace VibedVM.Core
             a.Add("-kernel"); a.Add(kernel);
             if (!string.IsNullOrEmpty(initrd)) { a.Add("-initrd"); a.Add(initrd); }
             a.Add("-append"); a.Add(((cmdline ?? "") + " console=ttyAMA0 earlycon=pl011,0x9000000").Trim());
+            if (!string.IsNullOrEmpty(systemRaw))
+            {
+                a.Add("-drive"); a.Add("file=" + Esc(systemRaw) + ",format=raw,if=none,id=system,readonly=on");
+                a.Add("-device"); a.Add("virtio-blk-pci,drive=system,serial=system");
+            }
+            if (!string.IsNullOrEmpty(vendorRaw))
+            {
+                a.Add("-drive"); a.Add("file=" + Esc(vendorRaw) + ",format=raw,if=none,id=vendor,readonly=on");
+                a.Add("-device"); a.Add("virtio-blk-pci,drive=vendor,serial=vendor");
+            }
+            if (!string.IsNullOrEmpty(userdata))
+            {
+                a.Add("-drive"); a.Add("file=" + Esc(userdata) + ",format=qcow2,if=none,id=userdata");
+                a.Add("-device"); a.Add("virtio-blk-pci,drive=userdata,serial=userdata");
+            }
             a.Add("-device"); a.Add("virtio-gpu-pci");
             a.Add("-device"); a.Add("qemu-xhci");
             a.Add("-device"); a.Add("usb-kbd");
