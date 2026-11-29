@@ -186,3 +186,74 @@ namespace VibedVM.Core
         }
     }
 }
+
+
+namespace VibedVM.Core
+{
+    /// <summary>Швидка перевірка розпакованого ядра Linux: версія та наявність потрібних драйверів (за рядками в образі).</summary>
+    public class KernelReport
+    {
+        public string Version;
+        public System.Collections.Generic.Dictionary<string, bool> Features = new System.Collections.Generic.Dictionary<string, bool>();
+    }
+
+    public static class KernelProbe
+    {
+        static readonly string[][] Wanted =
+        {
+            new[] { "UART PL011", "arm,pl011" },
+            new[] { "virtio-blk", "virtio_blk" },
+            new[] { "virtio-gpu", "virtio_gpu" },
+            new[] { "virtio-net", "virtio_net" },
+            new[] { "virtio-mmio/pci", "virtio-pci" },
+            new[] { "EROFS", "erofs" },
+            new[] { "ext4", "ext4" },
+            new[] { "binder", "binder_alloc" },
+            new[] { "GICv3", "arm,gic-v3" },
+        };
+
+        public static KernelReport Scan(string path)
+        {
+            var rep = new KernelReport();
+            foreach (var w in Wanted) rep.Features[w[0]] = false;
+            var pats = new System.Collections.Generic.List<byte[]>();
+            foreach (var w in Wanted) pats.Add(System.Text.Encoding.ASCII.GetBytes(w[1]));
+            var ver = System.Text.Encoding.ASCII.GetBytes("Linux version ");
+            using (var f = File.OpenRead(path))
+            {
+                var buf = new byte[4 << 20]; int keep = 64; int have = 0;
+                while (true)
+                {
+                    int n = f.Read(buf, have, buf.Length - have);
+                    if (n <= 0) break;
+                    int len = have + n;
+                    for (int i = 0; i < Wanted.Length; i++)
+                        if (!rep.Features[Wanted[i][0]] && IndexOf(buf, len, pats[i], 0) >= 0) rep.Features[Wanted[i][0]] = true;
+                    if (rep.Version == null)
+                    {
+                        int v = IndexOf(buf, len, ver, 0);
+                        if (v >= 0)
+                        {
+                            int e = v; while (e < len && buf[e] != 0 && buf[e] != 10 && e - v < 200) e++;
+                            rep.Version = System.Text.Encoding.ASCII.GetString(buf, v, e - v).Trim();
+                        }
+                    }
+                    if (len < keep) break;
+                    Array.Copy(buf, len - keep, buf, 0, keep); have = keep;
+                }
+            }
+            return rep;
+        }
+
+        static int IndexOf(byte[] h, int len, byte[] n, int start)
+        {
+            for (int i = start; i <= len - n.Length; i++)
+            {
+                if (h[i] != n[0]) continue;
+                int j = 1; while (j < n.Length && h[i + j] == n[j]) j++;
+                if (j == n.Length) return i;
+            }
+            return -1;
+        }
+    }
+}

@@ -619,6 +619,15 @@ namespace VibedVM.App
                                 bool magic = hd[56] == 0x41 && hd[57] == 0x52 && hd[58] == 0x4D && hd[59] == 0x64;
                                 DetLog("Ядро розпаковано: " + (sz / 1024) + " КБ; заголовок ARM64 Image " + (magic ? "є." : "НЕ знайдено — це не ARM64 Image, QEMU його не запустить."));
                                 if (magic) kpath = rawK;
+                                try
+                                {
+                                    var kr = await Task.Run(() => KernelProbe.Scan(rawK));
+                                    DetLog("Ядро: " + (kr.Version ?? "рядок версії не знайдено"));
+                                    var sbk = new System.Text.StringBuilder();
+                                    foreach (var kv in kr.Features) sbk.Append(kv.Key + (kv.Value ? " — є; " : " — немає; "));
+                                    DetLog("Драйвери в ядрі (за рядками в образі): " + sbk.ToString().TrimEnd(' ', ';') + ". Для запуску на virt потрібні PL011, virtio-blk, virtio-gpu і EROFS.");
+                                }
+                                catch (Exception ex2) { DetLog("Аналіз ядра не вдався: " + ex2.Message); }
                             }
                             catch (Exception ex) { DetLog("Не вдалося розпакувати gzip-ядро: " + ex.Message); }
                         }

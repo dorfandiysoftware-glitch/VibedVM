@@ -397,3 +397,27 @@ public class SparseTests
         Assert.Contains("virtio-blk-pci,drive=userdata,serial=userdata", p.Args);
     }
 }
+
+
+public class KernelProbeTests
+{
+    [Fact]
+    public void FindsDriversAndVersion()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "kp_" + Guid.NewGuid().ToString("N") + ".bin");
+        var data = new byte[5 << 20];
+        var a = System.Text.Encoding.ASCII.GetBytes("xxLinux version 5.10.1-test (builder)\n");
+        var b = System.Text.Encoding.ASCII.GetBytes("virtio_blk");
+        Array.Copy(a, 0, data, 100, a.Length);
+        Array.Copy(b, 0, data, (4 << 20) - 3, b.Length);   // на межі блоків
+        File.WriteAllBytes(path, data);
+        try
+        {
+            var r = KernelProbe.Scan(path);
+            Assert.StartsWith("Linux version 5.10.1-test", r.Version);
+            Assert.True(r.Features["virtio-blk"]);
+            Assert.False(r.Features["UART PL011"]);
+        }
+        finally { File.Delete(path); }
+    }
+}
