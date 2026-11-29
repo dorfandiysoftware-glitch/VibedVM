@@ -405,7 +405,7 @@ namespace VibedVM.App
             if (_vm.Preset == Presets.Android.Id)
             {
                 sp.Children.Add(T("Android ARM64 (експериментально)", 15, true));
-                sp.Children.Add(T("Для ARM64 GSI: образ ОС вище — boot.img (ядро), тут — system.img (sparse чи raw) і за потреби vendor.img.", 13, false, true));
+                sp.Children.Add(T("GSI: «образ ОС» вище — файл ядра ARM64 (Image) або boot.img; тут — system.img (sparse чи raw) і за потреби vendor.img. Ядро можна вказати і кнопкою нижче.", 13, false, true));
                 var r2 = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
                 r2.Children.Add(Btn("system.img…", () => _ = PickImgAsync(true), false));
                 r2.Children.Add(Btn("vendor.img…", () => _ = PickImgAsync(false), false));
@@ -534,7 +534,10 @@ namespace VibedVM.App
                     DetLog("«" + Path.GetFileName(vm.IsoPath) + "» — sparse-образ розділу Android (system/vendor), а не завантажувальний диск. Окремо він не запуститься.");
                 Render(); return;
             }
-            bool arm = kind == ImageKind.AndroidBoot;
+            // GSI: ядро (окремий файл) + system.img; boot.img не потрібен
+            bool gsi = kind != ImageKind.AndroidBoot && vm.Preset == Presets.Android.Id && !string.IsNullOrEmpty(vm.SystemImage)
+                       && (!string.IsNullOrEmpty(vm.KernelImage) || (!string.IsNullOrEmpty(vm.IsoPath) && vm.IsoAttached && File.Exists(vm.IsoPath) && kind == ImageKind.Unknown && QemuLaunch.ImageFormat(vm.IsoPath) != "iso"));
+            bool arm = kind == ImageKind.AndroidBoot || gsi;
 
             // WHPX: лише інформація; рішення ухвалює сам QEMU (якщо WHPX не запуститься, розумний режим перезапустить без нього)
             if (!arm && !forceTcg && (vm.Accel ?? "auto") == "auto")
@@ -566,6 +569,14 @@ namespace VibedVM.App
             {
                 string kpath = null, rpath = null, kkind = null, cmd = null; bool arm32 = false;
                 string err2 = null;
+                if (gsi)
+                {
+                    kpath = !string.IsNullOrEmpty(mapped.KernelImage) ? mapped.KernelImage : mapped.IsoPath;
+                    cmd = "root=/dev/vda ro rootwait init=/init androidboot.hardware=ranchu androidboot.selinux=permissive";
+                    arm32 = mapped.Arm32;
+                    DetLog("GSI: ядро «" + Path.GetFileName(kpath) + "», system.img як кореневий розділ (/dev/vda), без ramdisk.");
+                }
+                else
                 try
                 {
                     var src = mapped.IsoPath; var outDir = Path.Combine(mapped.Dir, "android_boot");
