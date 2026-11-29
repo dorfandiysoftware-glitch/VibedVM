@@ -412,6 +412,13 @@ namespace VibedVM.App
                 sp.Children.Add(r2);
                 sp.Children.Add(T("system: " + (string.IsNullOrEmpty(_vm.SystemImage) ? "не обрано" : _vm.SystemImage), 13, false, true));
                 sp.Children.Add(T("vendor: " + (string.IsNullOrEmpty(_vm.VendorImage) ? "не обрано" : _vm.VendorImage), 13, false, true));
+                var a32 = new ToggleSwitch { Header = "32-бітний ARM (qemu-system-arm, для старих Android 4.x–8)", IsOn = _vm.Arm32 };
+                a32.Toggled += (s, e) => _vm.Arm32 = a32.IsOn;
+                sp.Children.Add(a32);
+                var r3 = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
+                r3.Children.Add(Btn("Своє ядро (zImage)…", () => _ = PickKernelAsync(), false));
+                sp.Children.Add(r3);
+                sp.Children.Add(T("ядро: " + (string.IsNullOrEmpty(_vm.KernelImage) ? "із boot.img" : _vm.KernelImage), 13, false, true));
                 sp.Children.Add(Box(_vm.KernelArgs ?? "", v => _vm.KernelArgs = v, "Додаткові параметри ядра (необов'язково)"));
             }
             if (_s.SmartMode == "perVm")
@@ -546,7 +553,7 @@ namespace VibedVM.App
                 if (r == null) bad.Add(path); else DetLog("Шлях із кирилицею замінено на «" + r + "».");
                 return r ?? path;
             };
-            mapped.SystemImage = map(vm.SystemImage, false); mapped.VendorImage = map(vm.VendorImage, false);
+            mapped.KernelImage = map(vm.KernelImage, false); mapped.SystemImage = map(vm.SystemImage, false); mapped.VendorImage = map(vm.VendorImage, false);
             mapped.Dir = map(vm.Dir, true); mapped.DiskFile = map(vm.DiskFile, false); mapped.IsoPath = map(vm.IsoPath, false);
             if (bad.Count > 0)
             {
@@ -557,7 +564,7 @@ namespace VibedVM.App
             LaunchPlan plan;
             if (arm)
             {
-                string kpath = null, rpath = null, kkind = null, cmd = null;
+                string kpath = null, rpath = null, kkind = null, cmd = null; bool arm32 = false;
                 string err2 = null;
                 try
                 {
@@ -579,9 +586,15 @@ namespace VibedVM.App
                         kpath = parts[0]; rpath = parts[1].Length > 0 ? parts[1] : null; kkind = parts[2]; cmd = parts[3];
                         DetLog("boot.img (" + parts[4] + "): ядро " + kkind + (rpath != null ? ", є ramdisk" : ", ramdisk немає") + "; cmdline: " + (cmd.Length > 0 ? cmd : "(порожній)"));
                         if (kkind == "other") DetLog("Ядро не схоже на ARM64 Image/gzip — QEMU, імовірно, його не прийме.");
-                        if (kkind.StartsWith("zimage") || kkind.StartsWith("mtk"))
+                        if (kkind.StartsWith("zimage") || kkind.StartsWith("mtk") || mapped.Arm32) arm32 = true;
+                        if (arm32 && !string.IsNullOrEmpty(mapped.KernelImage))
                         {
-                            err2 = "Це ядро " + (kkind.StartsWith("mtk") ? "MediaTek (з 512-байтною обгорткою MTK) " : "") + (kkind.EndsWith("arm64") ? "ARM64" : "32-бітне ARM (zImage)") + " для конкретного телефона/SoC. Воно очікує його залізо (контролери, дерево пристроїв), яких у QEMU немає, тож не стартує. Запускати його не буду, щоб не марнувати час.";
+                            kpath = mapped.KernelImage;
+                            DetLog("32-бітний ARM: використовую своє ядро «" + Path.GetFileName(mapped.KernelImage) + "»; ramdisk — із boot.img.");
+                        }
+                        else if (kkind.StartsWith("zimage") || kkind.StartsWith("mtk"))
+                        {
+                            err2 = "Це ядро " + (kkind.StartsWith("mtk") ? "MediaTek (з 512-байтною обгорткою MTK) " : "") + (kkind.EndsWith("arm64") ? "ARM64" : "32-бітне ARM (zImage)") + " для конкретного телефона/SoC. Воно очікує його залізо (контролери, дерево пристроїв), яких у QEMU немає, тож не стартує. Запускати його не буду. Для 32-бітного Android увімкни «32-бітний ARM» у налаштуваннях ВМ і вкажи своє ядро (zImage зі підтримкою machine virt + virtio).";
                         }
                     }
                 }
@@ -616,8 +629,8 @@ namespace VibedVM.App
                 }
                 catch (Exception ex) { DetLog("Підготовка образів Android: " + ex.Message); }
                 if (!string.IsNullOrEmpty(mapped.KernelArgs)) cmd = (cmd + " " + mapped.KernelArgs).Trim();
-                plan = QemuLaunch.BuildAarch64(mapped, qemu, kpath, rpath, cmd, File.Exists, sysRaw, venRaw, userdata);
-                if (plan.Error == null) DetLog("Профіль «Android ARM64 (експериментальний)»: qemu-system-aarch64, machine virt, TCG.");
+                plan = QemuLaunch.BuildAarch64(mapped, qemu, kpath, rpath, cmd, File.Exists, sysRaw, venRaw, userdata, arm32);
+                if (plan.Error == null) DetLog(arm32 ? "Профіль «Android ARM32 (експериментальний)»: qemu-system-arm, machine virt (cortex-a15), TCG." : "Профіль «Android ARM64 (експериментальний)»: qemu-system-aarch64, machine virt, TCG.");
             }
             else plan = QemuLaunch.Build(mapped, qemu, forceTcg, File.Exists, smart, modes, dropScreen);
             foreach (var w in plan.Warnings) DetLog(w);
@@ -718,6 +731,20 @@ namespace VibedVM.App
             long totalRam = _hostRam > 0 ? _hostRam : 8192;
             _vm.Preset = p.Id; _vm.RamMb = (int)Math.Min(p.RamMb, SafeRamMax(totalRam)); _vm.DiskGb = p.DiskGb;
             _vm.Cpus = (int)Math.Min(p.Cpus, Math.Max(1, CoresMax())); _vm.Uefi = p.Uefi; _vm.Tpm = p.Tpm;
+        }
+
+        async Task PickKernelAsync()
+        {
+            try
+            {
+                var pk = new Windows.Storage.Pickers.FileOpenPicker();
+                WinRT.Interop.InitializeWithWindow.Initialize(pk, WinRT.Interop.WindowNative.GetWindowHandle(this));
+                pk.FileTypeFilter.Add("*");
+                var f = await pk.PickSingleFileAsync();
+                if (f == null) return;
+                _vm.KernelImage = f.Path; Render();
+            }
+            catch (Exception ex) { _wzError = ex.Message; Render(); }
         }
 
         async Task PickImgAsync(bool system)

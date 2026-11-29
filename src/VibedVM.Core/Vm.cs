@@ -183,6 +183,8 @@ namespace VibedVM.Core
         public bool Smart { get; set; }                // розумний режим для цієї ВМ (коли глобально «для вибраних»)
         public string SystemImage { get; set; }        // Android ARM64: system.img (sparse або raw)
         public string VendorImage { get; set; }        // необов'язково
+        public string KernelImage { get; set; }        // власне ядро (32-бітний ARM: zImage із підтримкою virt/virtio)
+        public bool Arm32 { get; set; }                // qemu-system-arm замість aarch64
         public string KernelArgs { get; set; }         // додаткові параметри ядра (Android ARM64)
         public bool IsoAttached { get; set; } = true;  // завантажуватись з образу (вимкни після встановлення)
     }

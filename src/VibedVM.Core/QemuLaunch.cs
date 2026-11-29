@@ -107,18 +107,18 @@ namespace VibedVM.Core
         }
 
         /// <summary>Експериментальний профіль: ARM64-ядро (з Android boot.img) на qemu-system-aarch64, machine virt, лише TCG. Вивід послідовного порту іде в stdout.</summary>
-        public static LaunchPlan BuildAarch64(VmConfig vm, string qemuExe, string kernel, string initrd, string cmdline, Func<string, bool> fileExists, string systemRaw = null, string vendorRaw = null, string userdata = null)
+        public static LaunchPlan BuildAarch64(VmConfig vm, string qemuExe, string kernel, string initrd, string cmdline, Func<string, bool> fileExists, string systemRaw = null, string vendorRaw = null, string userdata = null, bool arm32 = false)
         {
             var plan = new LaunchPlan { CaptureStdout = true };
-            string exe = string.IsNullOrEmpty(qemuExe) ? null : Path.Combine(Path.GetDirectoryName(qemuExe), "qemu-system-aarch64.exe");
+            string exe = string.IsNullOrEmpty(qemuExe) ? null : Path.Combine(Path.GetDirectoryName(qemuExe), arm32 ? "qemu-system-arm.exe" : "qemu-system-aarch64.exe");
             plan.Exe = exe;
-            if (exe == null || !fileExists(exe)) { plan.Error = "Не знайдено qemu-system-aarch64.exe поруч із QEMU."; return plan; }
+            if (exe == null || !fileExists(exe)) { plan.Error = "Не знайдено " + (arm32 ? "qemu-system-arm.exe" : "qemu-system-aarch64.exe") + " поруч із QEMU."; return plan; }
             var a = plan.Args;
             a.Add("-name"); a.Add(Translit.ToAscii(vm.Name ?? "VM"));
             a.Add("-m"); a.Add(vm.RamMb.ToString());
             a.Add("-smp"); a.Add(Math.Max(1, vm.Cpus).ToString());
-            a.Add("-machine"); a.Add("virt");
-            a.Add("-cpu"); a.Add("cortex-a72");
+            a.Add("-machine"); a.Add(arm32 ? "virt,highmem=off" : "virt");
+            a.Add("-cpu"); a.Add(arm32 ? "cortex-a15" : "cortex-a72");
             a.Add("-accel"); a.Add("tcg,thread=multi");
             a.Add("-kernel"); a.Add(kernel);
             if (!string.IsNullOrEmpty(initrd)) { a.Add("-initrd"); a.Add(initrd); }

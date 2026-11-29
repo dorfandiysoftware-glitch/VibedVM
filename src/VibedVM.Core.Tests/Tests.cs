@@ -378,6 +378,16 @@ public class SparseTests
     }
 
     [Fact]
+    public void Arm32Plan()
+    {
+        var vm = new VmConfig { Name = "A", RamMb = 512 };
+        var p = QemuLaunch.BuildAarch64(vm, @"C:\q\qemu-system-x86_64.exe", "zImage", null, "c", f => true, null, null, null, true);
+        Assert.EndsWith("qemu-system-arm.exe", p.Exe);
+        Assert.Contains("cortex-a15", p.Args);
+        Assert.Contains("virt,highmem=off", p.Args);
+    }
+
+    [Fact]
     public void ArmPlanHasDisks()
     {
         var vm = new VmConfig { Name = "A", RamMb = 2048 };
