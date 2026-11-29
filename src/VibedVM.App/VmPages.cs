@@ -596,6 +596,13 @@ namespace VibedVM.App
                         var parts = res.Split('|');
                         kpath = parts[0]; rpath = parts[1].Length > 0 ? parts[1] : null; kkind = parts[2]; cmd = parts[3];
                         DetLog("boot.img (" + parts[4] + "): ядро " + kkind + (rpath != null ? ", є ramdisk" : ", ramdisk немає") + "; cmdline: " + (cmd.Length > 0 ? cmd : "(порожній)"));
+                        if (!string.IsNullOrEmpty(mapped.SystemImage))
+                        {
+                            // GSI: ядро беремо з boot.img, але ramdisk і cmdline телефона (MTK тощо) не підходять — system.img стає коренем
+                            rpath = null;
+                            cmd = "root=/dev/vda ro rootwait init=/init androidboot.hardware=ranchu androidboot.selinux=permissive";
+                            DetLog("GSI: ramdisk і cmdline із boot.img відкинуто; system.img — корінь (/dev/vda).");
+                        }
                         if (kkind == "other") DetLog("Ядро не схоже на ARM64 Image/gzip — QEMU, імовірно, його не прийме.");
                         if (kkind.StartsWith("zimage") || kkind.StartsWith("mtk") || mapped.Arm32) arm32 = true;
                         if (arm32 && !string.IsNullOrEmpty(mapped.KernelImage))
