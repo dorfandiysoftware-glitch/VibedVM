@@ -23,6 +23,7 @@ namespace VibedVM.Core
             {
                 case ".qcow2": return "qcow2";
                 case ".vmdk": return "vmdk";
+                case ".vdi": return "vdi";
                 case ".vhd": return "vpc";
                 case ".vhdx": return "vhdx";
                 case ".iso": return "iso";
@@ -74,7 +75,7 @@ namespace VibedVM.Core
             if (!string.IsNullOrEmpty(vm.DiskFile))
             {
                 if (!fileExists(vm.DiskFile)) plan.Warnings.Add("Диск ВМ ще не створено: " + vm.DiskFile);
-                else { a.Add("-drive"); a.Add("file=" + Esc(vm.DiskFile) + ",format=qcow2,if=ide,index=" + idx++); }
+                else { a.Add("-drive"); a.Add("file=" + Esc(vm.DiskFile) + ",format=" + ImageFormat(vm.DiskFile) + ",if=ide,index=" + idx++); }
             }
             bool bootIso = isoMain && vm.IsoAttached;
             if (bootIso) { a.Add("-cdrom"); a.Add(Esc(vm.IsoPath)); }

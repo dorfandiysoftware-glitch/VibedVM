@@ -40,6 +40,7 @@ namespace VibedVM.App
 
             var bar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
             bar.Children.Add(ToolButton("\uE710", "Створити ВМ", big, () => Go(Step.NewVm), true));
+            bar.Children.Add(ToolButton("\uE8B5", "Імпорт VirtualBox / VMware", big, () => _ = ImportForeignAsync(), false));
             bar.Children.Add(ToolButton("\uE713", "Налаштування", big, () => Go(Step.Settings), false));
             sp.Children.Add(bar);
 
@@ -522,7 +523,7 @@ namespace VibedVM.App
             // диск, якщо ще не створено
             try
             {
-                if (qemu != null && !string.IsNullOrEmpty(vm.DiskFile) && !File.Exists(vm.DiskFile))
+                if (qemu != null && !string.IsNullOrEmpty(vm.DiskFile) && vm.DiskFile.EndsWith(".qcow2", StringComparison.OrdinalIgnoreCase) && !File.Exists(vm.DiskFile))
                 {
                     var img = Path.Combine(Path.GetDirectoryName(qemu), "qemu-img.exe");
                     if (File.Exists(img))
@@ -846,6 +847,28 @@ namespace VibedVM.App
                 Render();
             }
             catch (Exception ex) { _wzError = ex.Message; Render(); }
+        }
+
+        async Task ImportForeignAsync()
+        {
+            try
+            {
+                var pk = new Windows.Storage.Pickers.FileOpenPicker();
+                WinRT.Interop.InitializeWithWindow.Initialize(pk, WinRT.Interop.WindowNative.GetWindowHandle(this));
+                pk.FileTypeFilter.Add(".vbox"); pk.FileTypeFilter.Add(".vmx");
+                var f = await pk.PickSingleFileAsync();
+                if (f == null) return;
+                var r = await Task.Run(() => Compat.Import(f.Path));
+                if (_vms == null) _vms = VmStore.Load(_vmsPath);
+                if (r.Vm == null) { _updMsg = r.Error ?? "Не вдалося імпортувати."; Render(); return; }
+                r.Vm.Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "VibedVM", VmStore.SafeFolderName(r.Vm.Name));
+                _vms.Add(r.Vm);
+                VmStore.Save(_vmsPath, _vms);
+                _vmNotes[r.Vm.Id] = "Імпортовано (диск використовується на місці). " + string.Join(" ", r.Warnings);
+                _updMsg = null;
+            }
+            catch (Exception ex) { _updMsg = "Імпорт не вдався: " + ex.Message; }
+            Render();
         }
 
         async Task PickIsoAsync()

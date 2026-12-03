@@ -420,4 +420,55 @@ public class KernelProbeTests
         }
         finally { File.Delete(path); }
     }
+
+    [Fact]
+    public void ImportsVirtualBoxMachine()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "vv_vbox_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var vbox = Path.Combine(dir, "t.vbox");
+        File.WriteAllText(vbox, @"<?xml version=""1.0""?>
+<VirtualBox xmlns=""http://www.virtualbox.org/"" version=""1.19-windows"">
+ <Machine uuid=""{11111111-1111-1111-1111-111111111111}"" name=""Тест"" OSType=""Windows11_64"">
+  <MediaRegistry><HardDisks>
+   <HardDisk uuid=""{22222222-2222-2222-2222-222222222222}"" location=""disk.vdi"" format=""VDI"" type=""Normal""/>
+  </HardDisks></MediaRegistry>
+  <Hardware>
+   <CPU count=""4""/><Memory RAMSize=""6144""/><Firmware type=""EFI""/>
+   <StorageControllers><StorageController name=""SATA"" type=""AHCI"">
+    <AttachedDevice type=""HardDisk"" port=""0"" device=""0""><Image uuid=""{22222222-2222-2222-2222-222222222222}""/></AttachedDevice>
+   </StorageController></StorageControllers>
+  </Hardware>
+ </Machine>
+</VirtualBox>");
+        var r = Compat.Import(vbox);
+        Assert.Null(r.Error);
+        Assert.Equal("win11", r.Vm.Preset);
+        Assert.Equal(6144, r.Vm.RamMb);
+        Assert.Equal(4, r.Vm.Cpus);
+        Assert.True(r.Vm.Uefi);
+        Assert.Equal(Path.Combine(dir, "disk.vdi"), r.Vm.DiskFile);
+        Assert.Equal("vdi", QemuLaunch.ImageFormat(r.Vm.DiskFile));
+    }
+
+    [Fact]
+    public void ImportsVmwareMachine()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "vv_vmx_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var vmx = Path.Combine(dir, "t.vmx");
+        File.WriteAllText(vmx, ".encoding = \"UTF-8\"\ndisplayName = \"Ubuntu\"\nguestOS = \"ubuntu-64\"\nmemsize = \"2048\"\nnumvcpus = \"2\"\nfirmware = \"efi\"\nsata0:0.present = \"TRUE\"\nsata0:0.fileName = \"u.vmdk\"\nsata0:1.fileName = \"x.iso\"\n");
+        var r = Compat.Import(vmx);
+        Assert.Null(r.Error);
+        Assert.Equal("linux", r.Vm.Preset);
+        Assert.Equal(2048, r.Vm.RamMb);
+        Assert.True(r.Vm.Uefi);
+        Assert.Equal(Path.Combine(dir, "u.vmdk"), r.Vm.DiskFile);
+    }
+
+    [Fact]
+    public void ImportRejectsUnknownFile()
+    {
+        Assert.NotNull(Compat.Import("x.txt").Error);
+    }
 }
